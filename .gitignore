@@ -1,0 +1,25 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# Local student records and database files
+/data/
+/backups/
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+pathway-backup*.json
+# Dependencies and caches
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+coverage/
+# Build outputs and machine files
+pathway.zip
+dist/
+.DS_Store
+Thumbs.db
