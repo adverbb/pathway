@@ -5,6 +5,12 @@
 
 Pathway helps California community college students organize coursework, understand grades, and plan transfers to the University of California (UC) and California State University (CSU). It brings courses, assignments, GPA estimates, transfer goals and verified requirements into one searchable workspace.
 
+## Try Pathway
+
+**[Open the live website](https://pathway-transfer-planner.lunarcarat2.chatgpt.site/)** · [Explore the UCLA demo](https://pathway-transfer-planner.lunarcarat2.chatgpt.site/demo.html) · [Download the source ZIP](https://github.com/adverbb/pathway/archive/refs/heads/main.zip)
+
+The hosted planner is free to use and keeps academic records in the visitor's browser. The optional account service can be run locally from the repository.
+
 ## Product preview
 
 The screenshots below show the actual application using fictional UCLA transfer-planning data.
@@ -35,7 +41,7 @@ cd pathway
 python server.py
 ```
 
-Open [http://127.0.0.1:8025](http://127.0.0.1:8025). Choose **Start planning** for local mode or **Create account** to try the optional database service. On Windows, `py server.py` also works. The repository is currently private, so cloning requires GitHub access.
+Open [http://127.0.0.1:8025](http://127.0.0.1:8025). Choose **Start planning** for local mode or **Create account** to try the optional database service. On Windows, `py server.py` also works. The repository is public and can be cloned or downloaded without signing in.
 
 The server initializes its SQLite schema automatically. The database is created locally at `data/pathway.sqlite3` by default. Neither the database nor exported student backups belong in version control.
 
@@ -135,7 +141,7 @@ Copy `.env.example` as a reference and set environment variables in your process
 
 ### Hosting options
 
-**Static:** connect the private repository to a static host such as Cloudflare Pages, set the build command to `npm run build`, and publish `dist`. Redeploy on each push. Local mode is available without an account server. GitHub Pages may be used if the repository's visibility and GitHub plan permit it.
+**Static:** connect the repository to a static host such as Cloudflare Pages, set the build command to `npm run build`, and publish `dist`. Redeploy on each push. Local mode is available without an account server. GitHub Pages may be used if the repository's visibility and GitHub plan permit it.
 
 **Full account service:** configure a single Python/container service with the supplied Dockerfile, a persistent volume for `/app/data`, and an HTTPS reverse proxy or managed TLS endpoint. Set `PATHWAY_ORIGIN` to the actual HTTPS website origin and keep the application and API on that same origin. Store development and production databases separately. Back up SQLite using a consistent database backup operation, then protect backups with encryption and restricted access.
 
@@ -173,4 +179,4 @@ Create a branch from `main`, make focused changes, include tests for calculation
 
 ## License
 
-No open-source license has been selected. Repository visibility remains private pending the owner's approval. Pathway is an independent educational planning tool and is not affiliated with the institutions listed.
+No open-source license has been selected. The repository is publicly viewable. Pathway is an independent educational planning tool and is not affiliated with the institutions listed.
