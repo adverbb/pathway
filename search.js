@@ -83,8 +83,8 @@
       clearTimeout(timer);lastValue=input.value;active=-1;
       const query=input.value;
       if(options.onQuery) options.onQuery(query);
-      if(!normalize(query)){results=[];close();return}
-      results=rank(options.items(),query,8);
+      if(!normalize(query)&&!options.emptyItems){results=[];close();return}
+      results=normalize(query)?rank(options.items(),query,8):options.emptyItems().slice(0,8);
       opened=true;
       panel.innerHTML=results.length?results.map((item,index)=>'<div class="suggestion" role="option" id="'+panel.id+'-'+index+'" data-result-index="'+index+'" aria-selected="false">'+options.render(item,query)+'</div>').join(""):'<div class="search-empty" role="status">No matching results. Try a shorter or different search.</div>';
       sync();
@@ -92,7 +92,7 @@
     const schedule=()=>{clearTimeout(timer);timer=setTimeout(run,200)};
     const choose=index=>{const item=results[index];if(!item)return;close();options.choose(item);};
     input.addEventListener("input",schedule);
-    input.addEventListener("focus",()=>{if(normalize(input.value))schedule()});
+    input.addEventListener("focus",()=>{if(normalize(input.value)||options.emptyItems)schedule()});
     input.addEventListener("keydown",event=>{
       if(event.key==="Escape"&&(opened||lastValue!==input.value)){event.preventDefault();event.stopPropagation();close();return}
       if(event.key==="ArrowDown"||event.key==="ArrowUp"){
@@ -102,7 +102,7 @@
         const direction=event.key==="ArrowDown"?1:-1;
         active=active<0?(direction===1?0:results.length-1):(active+direction+results.length)%results.length;
         sync();panel.querySelector('[data-result-index="'+active+'"]')?.scrollIntoView({block:"nearest"});
-      }else if(event.key==="Enter"&&(opened||lastValue!==input.value)&&normalize(input.value)){
+      }else if(event.key==="Enter"&&(opened||lastValue!==input.value)&&(normalize(input.value)||options.emptyItems)){
         if(!opened||lastValue!==input.value)run();
         if(results.length){event.preventDefault();choose(active<0?0:active)}
       }

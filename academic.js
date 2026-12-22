@@ -22,4 +22,3 @@
   }
   root.PathwayAcademic={gradePoints,validPoints,units,gradeIncluded,earned,gpa,transferCourses,forecast,targetGpa,parseWeights,grade};
 })(globalThis);
-
