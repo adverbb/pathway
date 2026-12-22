@@ -1,0 +1,22 @@
+# Quality and usability report
+
+## Verified
+
+- 13 JavaScript automated tests passed, including exact/prefix/fuzzy search, abbreviations, highlights, keyboard navigation, debounce, grade calculation, transfer classification, migration and page rendering.
+- Three Python integration tests passed. These cover registration, authentication, session handling, account-specific record isolation, database persistence, revision conflicts, invalid credentials, cross-origin rejection and blocked access to private files.
+- Actual Chromium browser workflows exercised with fictional data: demo loading, typo search, arrow/Enter selection, assignment grade update (92/100 produced a 92% current course grade), new account registration in an isolated database, new course and requirement creation, persistence across refresh, sign-out restoring the local planner, and demo course deletion followed by undo restoring the course and linked assignment. Dark mode was also visually examined.
+- Desktop, 768px tablet and 390px phone viewport inspection. Document scroll width matched client width at both tested responsive viewports, with no horizontal page overflow.
+- Google Chrome and Microsoft Edge headless rendering captured and inspected. Safari, Firefox, iOS and Android physical devices were not available for direct testing.
+- The local HTTP status of all primary frontend assets was 200.
+
+## Performance measurements
+
+Local HTTP response samples (single sequential run, no network throttling) measured 212.6ms for the landing document, 26.0ms for the planner document, 1.7ms for CSS, 1.2ms for search, 1.0ms for the academic module, 16.7ms for the account module and 3.7ms for the dashboard image. These are local request timings, not Core Web Vitals or Lighthouse scores. No production field measurements were collected. The final static build contains approximately 185 KB of public frontend files, including the dashboard screenshot.
+
+## Refinements
+
+The dashboard was reduced to key metrics, one transfer goal, current course grades, upcoming assignments and a next action. Advanced analytics are expandable. The course list groups by status and semester. The transfer page identifies source/year and verification status. The public landing page uses a real screenshot of a fictional UCLA example and links to a read-only-persistence demo. Mobile navigation, labels, assignment-row wrapping, color and spacing were refined.
+
+## Known limits
+
+Official articulation agreements are not imported automatically. The database service is a single-instance pilot and requires hosting configuration and an operational security review before real-world public usage. Account recovery and verified email, automated reminders, prerequisite dependency graphs, external LMS connections and production monitoring remain future work. No production account host or public repository visibility has been activated.
