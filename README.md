@@ -7,7 +7,7 @@ Pathway helps California community college students organize coursework, underst
 
 ## Try Pathway
 
-**[Open the live website](https://pathway-transfer-planner.lunarcarat2.chatgpt.site/)** · [Explore the UCLA demo](https://pathway-transfer-planner.lunarcarat2.chatgpt.site/demo.html) · [Download the source ZIP](https://github.com/adverbb/pathway/archive/refs/heads/main.zip)
+**[Open the live website](https://pathway-transfer-planner.lunarcarat2.chatgpt.site/)** · [Explore the UCLA demo](https://pathway-transfer-planner.lunarcarat2.chatgpt.site/demo) · [Download the source ZIP](https://github.com/adverbb/pathway/archive/refs/heads/main.zip)
 
 The hosted planner is free to use and keeps academic records in the visitor's browser. The optional account service can be run locally from the repository.
 

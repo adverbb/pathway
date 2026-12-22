@@ -1,6 +1,6 @@
 /* The cache contains only the public application shell, never API responses or student data. */
-const CACHE="pathway-shell-v4";
-const SHELL=["index.html","app.html","privacy.html","planner-base.css?v=4","styles.css?v=4","planner.js?v=4","search.js?v=4","academic.js?v=4","account.js?v=4","formats.js","pwa.js","manifest.webmanifest","favicon.svg","icons/icon-192.png","icons/icon-512.png","docs/dashboard.png"];
+const CACHE="pathway-shell-v5";
+const SHELL=["index.html","app.html","demo.html","privacy.html","planner-base.css?v=4","styles.css?v=4","planner.js?v=4","search.js?v=4","academic.js?v=4","account.js?v=4","formats.js","pwa.js","manifest.webmanifest","favicon.svg","icons/icon-192.png","icons/icon-512.png","docs/dashboard.png"];
 const scope=new URL(self.registration.scope);
 const shellURL=file=>new URL(file,scope).href;
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL.map(shellURL)))));
@@ -11,7 +11,7 @@ self.addEventListener("fetch",event=>{
   if(request.method!=="GET"||url.origin!==scope.origin||!url.pathname.startsWith(scope.pathname)||url.pathname.includes("/api/"))return;
   const relative=url.pathname.slice(scope.pathname.length);
   const isNavigation=request.mode==="navigate";
-  const publicPage=relative===""||["index.html","app.html","privacy.html"].includes(relative);
+  const publicPage=relative===""||["index.html","app.html","demo.html","privacy.html"].includes(relative);
   const known=SHELL.includes(relative+url.search);
   if(!publicPage&&!known)return;
   event.respondWith((async()=>{

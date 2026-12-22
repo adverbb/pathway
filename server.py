@@ -17,7 +17,7 @@ MAX_BODY = 2 * 1024 * 1024
 DAYS = 7 * 24 * 3600
 ATTEMPTS = {}
 LOCK = Lock()
-FILES = {"": "index.html", "index.html": "index.html", "app.html": "app.html",
+FILES = {"": "index.html", "index.html": "index.html", "app.html": "app.html", "demo.html": "app.html",
          "account.js": "account.js", "formats.js":"formats.js", "planner.js":"planner.js", "planner-base.css":"planner-base.css", "search.js": "search.js", "academic.js": "academic.js",
          "styles.css": "styles.css", "favicon.svg": "favicon.svg", "robots.txt": "robots.txt",
          "sitemap.xml": "sitemap.xml", "privacy.html": "privacy.html", "docs/dashboard.png": "docs/dashboard.png", "manifest.webmanifest": "manifest.webmanifest", "sw.js":"sw.js", "pwa.js":"pwa.js", "icons/icon-192.png":"icons/icon-192.png", "icons/icon-512.png":"icons/icon-512.png"}

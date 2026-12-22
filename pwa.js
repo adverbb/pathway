@@ -1,7 +1,7 @@
 /* Install and update controls are feature-detected. */
 (function(){
   "use strict";
-  if(typeof navigator==="undefined"||!navigator.serviceWorker||location.protocol==="file:"||new URLSearchParams(location.search).has("preview"))return;
+  if(typeof navigator==="undefined"||!navigator.serviceWorker||location.protocol==="file:"||(new URLSearchParams(location.search).has("preview")||location.pathname.endsWith("/demo.html")))return;
   let promptEvent,registration;
   const installButton=()=>document.querySelector("#pwa-install");
   function showInstall(){const button=installButton();if(button)button.hidden=!promptEvent}
