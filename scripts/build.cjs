@@ -1,6 +1,6 @@
 const fs=require("node:fs"),path=require("node:path");
 const root=path.resolve(__dirname,".."),dist=path.join(root,"dist");
-const files=["index.html","app.html","privacy.html","styles.css","search.js","academic.js","account.js","favicon.svg","robots.txt","docs/dashboard.png"];
+const files=["index.html","app.html","planner.js","planner-base.css","privacy.html","styles.css","search.js","academic.js","account.js","formats.js","favicon.svg","robots.txt","docs/dashboard.png","manifest.webmanifest","sw.js","pwa.js","icons/icon-192.png","icons/icon-512.png"];
 fs.mkdirSync(dist,{recursive:true});
 for(const file of files){const dest=path.join(dist,file);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.copyFileSync(path.join(root,file),dest)}
 const publicUrl=process.env.PATHWAY_PUBLIC_URL;

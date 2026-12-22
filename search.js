@@ -4,7 +4,6 @@
   const normalize = value => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const words = value => normalize(value).split(/\s+/).filter(Boolean);
   const compact = value => normalize(value).replace(/ /g, "");
-  const acronym = value => words(value).map(word => word[0]).join("");
   function editDistance(a, b) {
     if (a === b) return 0;
     const matrix = Array.from({length: a.length + 1}, (_, i) => [i]);
@@ -25,30 +24,39 @@
   function scoreField(query, field) {
     const text = normalize(field);
     if (!text) return 0;
-    if (text===query) return 1000;
-    if (compact(text)===compact(query)) return 990;
-    if (text.startsWith(query)) return 850;
-    if (compact(text).startsWith(compact(query))) return 825;
-    if (query.length>=2 && acronym(text)===compact(query)) return 810;
-    const parts = words(query), tokens = words(text);
-    if (parts.every(part=>tokens.some(token=>token.startsWith(part)))) return 750;
-    if (text.includes(query)) return 680;
+    if (text===query.text) return 1000;
+    const joined=text.replace(/ /g,"");
+    if (joined===query.compact) return 990;
+    if (text.startsWith(query.text)) return 850;
+    if (joined.startsWith(query.compact)) return 825;
+    const tokens=text.split(" ");
+    if (query.text.length>=2 && tokens.map(token=>token[0]).join("")===query.compact) return 810;
+    if (query.parts.every(part=>tokens.some(token=>token.startsWith(part)))) return 750;
+    if (text.includes(query.text)) return 680;
     let penalty=0;
-    for (const part of parts) {
+    for (const part of query.parts) {
       if (tokens.some(token=>token.startsWith(part))) continue;
-      const best = Math.min(...tokens.map(token=>fuzzyWord(part,token)));
+      let best=Infinity;
+      for(const token of tokens){if(/^\d+$/.test(part)!==/^\d+$/.test(token))continue;best=Math.min(best,fuzzyWord(part,token));if(best===0)break}
       if (!Number.isFinite(best)) return 0;
-      penalty += best;
+      penalty+=best;
     }
     return 500-Math.min(100,penalty*20);
   }
   function rank(items, value, limit = 8) {
-    const query = normalize(value).slice(0,120);
-    if (!query) return [];
-    return items.map((item,index)=>({
-      item,index,
-      score: Math.max(scoreField(query,item.title),scoreField(query,item.code),...(item.fields||[]).map(field=>scoreField(query,field)))
-    })).filter(result=>result.score>0).sort((a,b)=>b.score-a.score||a.index-b.index).slice(0,limit).map(result=>result.item);
+    const text=normalize(value).slice(0,120);
+    if(!text)return [];
+    const query={text,compact:text.replace(/ /g,""),parts:text.split(" ")};
+    const memo=new Map();
+    function score(field){if(field==null||field==="")return 0;if(!memo.has(field))memo.set(field,scoreField(query,field));return memo.get(field)}
+    const ranked=[];
+    for(let index=0;index<items.length;index++){
+      const item=items[index];
+      let relevance=Math.max(score(item.title),score(item.code));
+      if(relevance<1000)for(const field of item.fields||[]){relevance=Math.max(relevance,score(field));if(relevance===1000)break}
+      if(relevance>0)ranked.push({item,index,score:relevance});
+    }
+    return ranked.sort((a,b)=>b.score-a.score||a.index-b.index).slice(0,limit).map(result=>result.item);
   }
   const escape = value => String(value??"").replace(/[&<>"']/g, ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   function highlight(value, query) {

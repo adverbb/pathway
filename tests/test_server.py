@@ -44,10 +44,19 @@ class Accounts(unittest.TestCase):
         self.assertEqual(self.request(a,"/api/login","POST",{"email":"alice@example.test","password":"wrong-password-here"})[0],401)
         self.assertEqual(self.request(a,"/api/login","POST",{"email":"alice@example.test","password":"test-password-alice"})[0],200)
         self.assertEqual(self.request(a,"/api/records")[1]["revision"],1)
+        self.assertEqual(self.request(a,"/api/delete-account","POST",{"confirm":"DELETE","password":"wrong-password-here"})[0],401)
+        self.assertEqual(self.request(a,"/api/delete-account","POST",{"confirm":"DELETE","password":"test-password-alice"})[0],200)
+        self.assertEqual(self.request(a,"/api/records")[0],401)
+        self.assertEqual(self.request(b,"/api/session")[1]["user"],"bob@example.test")
     def test_static_private_files_denied(self):
         client=self.client()
         for path in ("/.git/config","/data/pathway.sqlite3","/server.py","/../server.py"):
             self.assertEqual(self.request(client,path)[0],404)
+    def test_health_and_pwa_files(self):
+        c=self.client()
+        self.assertEqual(self.request(c,"/api/health")[1],{"status":"ok"})
+        for path in ("/manifest.webmanifest","/sw.js","/icons/icon-192.png","/formats.js"):
+            with c.open(self.origin+path,timeout=5) as response:self.assertEqual(response.status,200)
     def test_invalid_credentials(self):
         self.assertEqual(self.request(self.client(),"/api/register","POST",{"email":"invalid","password":"short"})[0],400)
 if __name__=="__main__":unittest.main()

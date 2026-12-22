@@ -23,3 +23,5 @@ pathway.zip
 dist/
 .DS_Store
 Thumbs.db
+pathway-courses*.csv
+pathway-deadlines*.ics

@@ -20,8 +20,8 @@ The screenshots below show the actual application using fictional UCLA transfer-
 - **Grading.** Points-based grades, weighted assignment categories, extra credit, ungraded work, configurable GPA forecast and required remaining scores.
 - **Transfer planning.** UC/CSU transfer classifications, target university comparison, catalog-year and GE pathway selections, requirement verification, sources and deadlines.
 - **Search.** Accessible global search and course autocomplete with 200 ms debounce, eight suggestions, relevance ranking, highlights, keyboard navigation and Ctrl/Cmd+K.
-- **Data and accounts.** Local browser planning, JSON catalog and backup imports, undo for deletions, optional SQLite-backed accounts and conflict-aware cross-device synchronization.
-- **Design.** Responsive layouts, a collapsible desktop sidebar, light and dark themes, progressive disclosure, and a public product landing page.
+- **Data and accounts.** Local browser planning, JSON catalog and backup imports, reviewed CSV course import/export, calendar export, undo for deletions, optional account sync and account deletion.
+- **Design.** Responsive layouts, a collapsible desktop sidebar, light and dark themes, progressive disclosure, optional onboarding, an installable offline-capable PWA, and a public product landing page.
 
 ## Getting started
 
@@ -56,10 +56,14 @@ Pathway uses browser-native HTML, CSS and JavaScript, with an optional Python st
 | File | Responsibilities |
 |---|---|
 | `index.html` | Public landing page and links to the planner |
-| `app.html` | Planner screens, forms, state migration and persistence |
+| `app.html` | Private planner shell |
+| `planner.js` | Planner screens, forms, state migration and persistence |
+| `planner-base.css` | Planner component styles |
 | `styles.css` | Shared design tokens, responsive layouts and public styling |
 | `search.js` | Search ranking, highlights and accessible autocomplete |
 | `academic.js` | Pure GPA, points, weighted grades and forecasting functions |
+| `formats.js` | CSV, calendar and prerequisite helpers |
+| `sw.js`, `pwa.js`, `manifest.webmanifest` | Installable public app shell, offline loading and updates |
 | `account.js` | Account dialog, local/account separation and sync queue |
 | `server.py` | Optional same-origin API, sessions, SQLite and allowlisted assets |
 | `privacy.html` | Privacy information and planning limitations |
@@ -85,6 +89,7 @@ For weighted classes, enter category weights (e.g. `Homework:40, Exams:60`) in t
 - [UC transfer admission](https://admission.universityofcalifornia.edu/admission-requirements/transfer-requirements/preparing-to-transfer/basic-requirements.html).
 - [CSU transfer admissions](https://www.calstate.edu/apply/transfer).
 - [CSU Transfer Planner](https://csutransfer.myliaison.com/).
+- [UC TAG](https://admission.universityofcalifornia.edu/admission-requirements/transfer-requirements/uc-transfer-programs/transfer-admission-guarantee-tag.html) and [CSU ADT](https://www.calstate.edu/apply/transfer/pages/ccc-associate-degree-for-transfer.aspx).
 
 The planner supports Cal-GETC, IGETC and CSU GE Breadth as student-selected pathways. It tracks student-entered source and catalog year, status and verification. It does **not** automatically determine authoritative course articulation or certify admission eligibility. Campus/major rules, residency, catalog year, transfer units and repeat policies must be confirmed with official sources and a counselor. No agreements are fabricated.
 
@@ -100,13 +105,21 @@ In My Courses, expand **Import course catalog** and upload an official catalog a
 
 The entry is illustrative. Actual course information must come from the student's institution.
 
+### Install and use offline
+
+Open Pathway through HTTPS or the local loopback server. Use the browser's install menu or Add to Home Screen on a supported device. The service worker caches only the public application shell; it never caches account API responses. On a previously loaded device, local records can be viewed and edited without a network connection. Account mode requires connectivity to load remote records; unsynced account edits remain in the active session, and the app warns before leaving when possible. Export a backup while offline if your changes cannot sync.
+
+### Data portability
+
+Settings includes JSON backups, reviewed course CSV import/export, and an ICS deadline export. CSV import requires code, title and units, checks for duplicate courses in the same term, and shows an import review before merging. Assignments can be marked missing or excluded from course grades. Student-entered prerequisite codes provide a planning-only dependency check.
+
 ## Privacy and security
 
 Local records remain in browser storage. Optional accounts store a normalized email, salted scrypt password hash, hashed expiring session token, and a revisioned JSON academic record associated with a user ID in SQLite. API reads and writes require the matching session. Cross-origin writes are rejected. Static serving uses a file allowlist, so credentials, database files, Git configuration and backups cannot be downloaded through the web server.
 
 For HTTPS hosting, the server uses a Secure, HttpOnly session cookie. The supplied pilot service uses an origin check, request-size limits, rate limiting, validated payloads, and optimistic revision conflicts. The browser queues account changes; if a conflict occurs, it preserves the unsynced record so the student can export it before reloading. Local records remain separate from account records.
 
-The service is intended for a small, single-instance pilot. Before broader public rollout, add verified email/password recovery, account deletion workflow, monitoring, a hardened production gateway, regular encrypted backups, security and accessibility review, and operational data retention policies.
+The service is intended for a small, single-instance pilot. Before broader public rollout, add managed identity with Google OAuth, verified email/password recovery, monitoring, a hardened production gateway, regular encrypted backups, security and accessibility review, and operational data retention policies.
 
 ## Configuration and deployment
 
@@ -144,7 +157,7 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 npm run build
 ```
 
-Continuous integration runs the same checks on pushes and pull requests and produces a static-site artifact. See [quality report](docs/QA.md) for actual verification results. No external academic data, student records or live user credentials are used by the tests.
+Continuous integration runs the same checks on pushes and pull requests and produces a static-site artifact. See [quality report](docs/QA.md), [implementation checklist](docs/IMPLEMENTATION.md), and [production identity and hosting notes](docs/PRODUCTION.md) for actual verification results and continuing development. No external academic data, student records or live user credentials are used by the tests.
 
 ## Contributing
 
@@ -153,8 +166,8 @@ Create a branch from `main`, make focused changes, include tests for calculation
 ## Roadmap
 
 - Approved college catalog and articulation data integrations
-- Prerequisite relationship graph and richer academic calendar
-- Account recovery, verified email, administrator deletion workflows and audit monitoring
+- Institution-specific prerequisite relationship graph and richer academic calendar
+- Managed identity with Google OAuth, account recovery, verified email and audit monitoring
 - Managed database migration for multi-instance hosting
 - Cross-browser and device testing, accessibility audit and production performance monitoring
 

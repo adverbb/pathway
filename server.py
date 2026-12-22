@@ -18,11 +18,11 @@ DAYS = 7 * 24 * 3600
 ATTEMPTS = {}
 LOCK = Lock()
 FILES = {"": "index.html", "index.html": "index.html", "app.html": "app.html",
-         "account.js": "account.js", "search.js": "search.js", "academic.js": "academic.js",
+         "account.js": "account.js", "formats.js":"formats.js", "planner.js":"planner.js", "planner-base.css":"planner-base.css", "search.js": "search.js", "academic.js": "academic.js",
          "styles.css": "styles.css", "favicon.svg": "favicon.svg", "robots.txt": "robots.txt",
-         "sitemap.xml": "sitemap.xml", "privacy.html": "privacy.html", "docs/dashboard.png": "docs/dashboard.png"}
+         "sitemap.xml": "sitemap.xml", "privacy.html": "privacy.html", "docs/dashboard.png": "docs/dashboard.png", "manifest.webmanifest": "manifest.webmanifest", "sw.js":"sw.js", "pwa.js":"pwa.js", "icons/icon-192.png":"icons/icon-192.png", "icons/icon-512.png":"icons/icon-512.png"}
 MIME = {".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",
-        ".css":"text/css; charset=utf-8",".svg":"image/svg+xml",".png":"image/png",".txt":"text/plain; charset=utf-8",".xml":"application/xml"}
+        ".css":"text/css; charset=utf-8",".svg":"image/svg+xml",".png":"image/png",".txt":"text/plain; charset=utf-8",".xml":"application/xml",".webmanifest":"application/manifest+json"}
 
 @contextmanager
 def connect():
@@ -40,6 +40,8 @@ def initialize():
         CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, password TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS records (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, revision INTEGER NOT NULL, payload TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS sessions_user_expiry ON sessions(user_id,expires);
+        PRAGMA user_version = 1;
         """)
 
 def password_hash(password, salt):
@@ -88,7 +90,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","same-origin")
         self.send_header("X-Frame-Options","SAMEORIGIN")
-        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'")
+        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'")
         if SECURE: self.send_header("Strict-Transport-Security","max-age=31536000")
         self.send_header("Cache-Control","public, max-age=300" if mime.startswith(("text/css","text/javascript","image/svg+xml","image/png")) else "no-store")
         if cookie: self.send_header("Set-Cookie",cookie)
@@ -118,6 +120,11 @@ class Handler(BaseHTTPRequestHandler):
         return f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={maxage}"+("; Secure" if SECURE else "")
     def do_GET(self):
         route=urlsplit(self.path).path
+        if route=="/api/health":
+            try:
+                with connect() as db: db.execute("SELECT 1").fetchone()
+                return self.reply(200,{"status":"ok"})
+            except sqlite3.Error:return self.reply(503,{"status":"unavailable"})
         if route in ("/api/session","/api/records"):
             with connect() as db:
                 user=self.user(db)
@@ -180,6 +187,14 @@ class Handler(BaseHTTPRequestHandler):
                 if route=="/api/logout" and self.command=="POST":
                     cookie=SimpleCookie(self.headers.get("Cookie",""))
                     db.execute("DELETE FROM sessions WHERE token=?",(token_hash(cookie[COOKIE].value),))
+                    db.commit()
+                    return self.reply(200,{"ok":True},self.session_cookie("",0))
+                if route=="/api/delete-account" and self.command=="POST":
+                    password=payload.get("password","")
+                    if payload.get("confirm")!="DELETE" or not isinstance(password,str) or not 12<=len(password)<=128:return self.reply(400,{"error":"Confirm deletion and enter your password."})
+                    row=db.execute("SELECT salt,password FROM users WHERE id=?",(user[0],)).fetchone()
+                    if not row or not hmac.compare_digest(password_hash(password,row[0]),row[1]):return self.reply(401,{"error":"Invalid password"})
+                    db.execute("DELETE FROM users WHERE id=?",(user[0],))
                     db.commit()
                     return self.reply(200,{"ok":True},self.session_cookie("",0))
                 if route=="/api/records" and self.command=="PUT":

@@ -4,7 +4,7 @@
   "private": true,
   "description": "California community college academic and transfer planner",
   "scripts": {
-    "check": "node --check search.js && node --check academic.js && node --check account.js && node --check scripts/build.cjs",
+    "check": "node --check planner.js && node --check search.js && node --check academic.js && node --check account.js && node --check formats.js && node --check pwa.js && node --check sw.js && node --check scripts/build.cjs",
     "test": "node --test tests/app.test.cjs",
     "build": "node scripts/build.cjs"
   }
