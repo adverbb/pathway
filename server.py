@@ -18,10 +18,10 @@ DAYS = 7 * 24 * 3600
 ATTEMPTS = {}
 LOCK = Lock()
 FILES = {"": "index.html", "index.html": "index.html", "app.html": "app.html", "demo.html": "app.html",
-         "account.js": "account.js", "formats.js":"formats.js", "planner.js":"planner.js", "planner-base.css":"planner-base.css", "search.js": "search.js", "academic.js": "academic.js",
+         "account.js": "account.js", "formats.js":"formats.js", "planner.js":"planner.js", "planner-base.css":"planner-base.css", "reference-data.js":"reference-data.js", "intelligence.js":"intelligence.js", "transcript.js":"transcript.js", "intelligence-ui.js":"intelligence-ui.js", "vendor/pdfjs/pdf.min.mjs":"vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs":"vendor/pdfjs/pdf.worker.min.mjs", "vendor/pdfjs/LICENSE":"vendor/pdfjs/LICENSE", "search.js": "search.js", "academic.js": "academic.js",
          "styles.css": "styles.css", "favicon.svg": "favicon.svg", "robots.txt": "robots.txt",
          "sitemap.xml": "sitemap.xml", "privacy.html": "privacy.html", "docs/dashboard.png": "docs/dashboard.png", "manifest.webmanifest": "manifest.webmanifest", "sw.js":"sw.js", "pwa.js":"pwa.js", "icons/icon-192.png":"icons/icon-192.png", "icons/icon-512.png":"icons/icon-512.png"}
-MIME = {".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",
+MIME = {".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".mjs":"text/javascript; charset=utf-8",
         ".css":"text/css; charset=utf-8",".svg":"image/svg+xml",".png":"image/png",".txt":"text/plain; charset=utf-8",".xml":"application/xml",".webmanifest":"application/manifest+json"}
 
 @contextmanager

@@ -4,8 +4,8 @@
   "private": true,
   "description": "California community college academic and transfer planner",
   "scripts": {
-    "check": "node --check planner.js && node --check search.js && node --check academic.js && node --check account.js && node --check formats.js && node --check pwa.js && node --check sw.js && node --check scripts/build.cjs",
-    "test": "node --test tests/app.test.cjs",
+    "check": "node --check planner.js && node --check intelligence.js && node --check intelligence-ui.js && node --check transcript.js && node --check reference-data.js && node --check search.js && node --check academic.js && node --check account.js && node --check formats.js && node --check pwa.js && node --check sw.js && node --check scripts/build.cjs",
+    "test": "node --test tests/app.test.cjs tests/intelligence.test.cjs",
     "build": "node scripts/build.cjs"
   }
 }

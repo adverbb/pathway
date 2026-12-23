@@ -7,7 +7,7 @@ const files = [
   "index.html", "app.html", "planner.js", "planner-base.css", "privacy.html",
   "styles.css", "search.js", "academic.js", "account.js", "formats.js",
   "favicon.svg", "robots.txt", "docs/dashboard.png", "manifest.webmanifest",
-  "sw.js", "pwa.js", "icons/icon-192.png", "icons/icon-512.png"
+  "sw.js", "pwa.js", "icons/icon-192.png", "icons/icon-512.png", "reference-data.js", "intelligence.js", "transcript.js", "intelligence-ui.js", "vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs", "vendor/pdfjs/LICENSE"
 ];
 
 fs.mkdirSync(dist, {recursive: true});
@@ -21,7 +21,7 @@ const write = (file, content) => fs.writeFileSync(path.join(dist, file), content
 
 if (publicSite) {
   const landing = read("index.html")
-    .replace('<a href="app.html?account=login">Sign in</a>', "")
+    .replaceAll('<a href="app.html?account=login">Sign in</a>', "")
     .replace('<a class="site-button secondary-site" href="app.html?account=register">Create account</a>', '<a class="site-button secondary-site" href="demo.html">Explore UCLA demo</a>')
     .replace('Start with local planning. Accounts are optional when enabled by your host.', 'Free to use. Your academic records stay in your browser.')
     .replace('When account hosting is enabled, you can sign in to sync records.', 'Export a backup to move your plan between devices.')
@@ -32,9 +32,9 @@ if (publicSite) {
     .replace('<script src="account.js?v=4"></script>', "")
     .replace('<button class="secondary" id="account-button">Sign in</button>', '<button class="secondary" id="account-button" hidden>Sign in</button>')
     .replace("Local or account storage.", "Your records stay on this device.");
-  write("app.html", app.replace('<script src="planner.js?v=4"></script>','<script src="planner-public-v2.js"></script>'));
+  write("app.html", app.replace('<script src="planner.js?v=4"></script>','<script src="planner-public-v3.js"></script>'));
   write("planner.html", read("app.html"));
-  write("planner-public-v2.js",read("planner.js"));
+  write("planner-public-v3.js",read("planner.js"));
   write("privacy.html", read("privacy.html")
     .replace(/<h2>Optional accounts<\/h2><p>.*?<\/p>/s, '<h2>Public version</h2><p>This public version stores academic records in your browser. It has no account server.</p>')
     .replace(/For the optional account service, open Account, choose Delete account, and confirm with your password\..*?retention policies\. /s, "")
@@ -49,7 +49,7 @@ if (publicSite) {
   write("pwa.js", 'if("serviceWorker" in navigator){navigator.serviceWorker.getRegistrations().then(registrations=>Promise.all(registrations.filter(reg=>reg.scope===new URL("./",location.href).href).map(reg=>reg.unregister()))).catch(()=>{});if("caches" in window)caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith("pathway-public-shell-")).map(key=>caches.delete(key)))).catch(()=>{})}\n');
 }
 write("demo.html", read("app.html").replace("<title>Planner | Pathway</title>", "<title>UCLA Demo | Pathway</title>").replace("<html ", '<html data-demo="true" '));
-if(!publicSite){fs.rmSync(path.join(dist,"planner.html"),{force:true});fs.rmSync(path.join(dist,"planner-public-v2.js"),{force:true})}
+if(!publicSite){fs.rmSync(path.join(dist,"planner.html"),{force:true});fs.rmSync(path.join(dist,"planner-public-v3.js"),{force:true})}
 const publicUrl = process.env.PATHWAY_PUBLIC_URL;
 if (publicUrl) {
   const url = new URL(publicUrl);

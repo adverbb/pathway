@@ -6,6 +6,7 @@
   const units=courses=>courses.reduce((sum,c)=>sum+c.units,0);
   const gradeIncluded=c=>c.status==="Completed"&&!c.excludeGpa&&Object.hasOwn(gradePoints,c.grade);
   const earned=c=>c.status==="Completed"&&!c.excludeCredit&&(c.grade==="P"||(Object.hasOwn(gradePoints,c.grade)&&gradePoints[c.grade]>0));
+  function credits(courses){return courses.filter(earned).reduce((sum,c)=>sum+(Number.isFinite(c.earnedUnits)&&c.earnedUnits>=0&&c.earnedUnits<=c.units?c.earnedUnits:c.units),0)}
   function gpa(courses){const eligible=courses.filter(gradeIncluded),count=units(eligible);return count?eligible.reduce((sum,c)=>sum+c.units*gradePoints[c.grade],0)/count:null}
   function transferCourses(courses,system){return courses.filter(c=>typeof c["transfer"+system]==="boolean"?c["transfer"+system]:c.transfer)}
   function forecast(courses,assumed=3.5){const completed=courses.filter(gradeIncluded),future=courses.filter(c=>["In progress","Planned"].includes(c.status)&&!c.excludeGpa);const count=units(completed)+units(future);return count?(completed.reduce((sum,c)=>sum+c.units*gradePoints[c.grade],0)+units(future)*assumed)/count:null}
@@ -20,5 +21,5 @@
     if(items.some(a=>validPoints(a.possible)&&!Object.hasOwn(weights,String(a.category||"").trim().toLowerCase())))return{current:null,needed:null,remaining:all.remaining,error:"Some graded assignments have no matching category."};
     return{current:currentWeight?currentPoints/currentWeight*100:null,needed:!missing&&variable>0?(target-fixed)/variable*100:null,remaining:all.remaining,error:missing?"Add planned points for every category to estimate a final grade.":null};
   }
-  root.PathwayAcademic={gradePoints,validPoints,units,gradeIncluded,earned,gpa,transferCourses,forecast,targetGpa,parseWeights,grade};
+  root.PathwayAcademic={gradePoints,validPoints,units,gradeIncluded,earned,credits,gpa,transferCourses,forecast,targetGpa,parseWeights,grade};
 })(globalThis);
