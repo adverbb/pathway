@@ -18,7 +18,8 @@ DAYS = 7 * 24 * 3600
 ATTEMPTS = {}
 LOCK = Lock()
 FILES = {"": "index.html", "index.html": "index.html", "app.html": "app.html", "demo.html": "app.html",
-         "account.js": "account.js", "formats.js":"formats.js", "planner.js":"planner.js", "planner-base.css":"planner-base.css", "reference-data.js":"reference-data.js", "intelligence.js":"intelligence.js", "transcript.js":"transcript.js", "intelligence-ui.js":"intelligence-ui.js", "vendor/pdfjs/pdf.min.mjs":"vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs":"vendor/pdfjs/pdf.worker.min.mjs", "vendor/pdfjs/LICENSE":"vendor/pdfjs/LICENSE", "search.js": "search.js", "academic.js": "academic.js",
+         "account.js": "account.js", "formats.js":"formats.js", "planner.js":"planner.js", "planner-base.css":"planner-base.css", "assist.js":"assist.js", "catalog-data.js":"catalog-data.js", "academic-directory.js":"academic-directory.js", "reference-data.js":"reference-data.js", "intelligence.js":"intelligence.js", "transcript.js":"transcript.js", "intelligence-ui.js":"intelligence-ui.js", "vendor/pdfjs/pdf.min.mjs":"vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs":"vendor/pdfjs/pdf.worker.min.mjs", "vendor/pdfjs/LICENSE":"vendor/pdfjs/LICENSE",
+"vendor/ocr/tesseract.min.js":"vendor/ocr/tesseract.min.js", "vendor/ocr/worker.min.js":"vendor/ocr/worker.min.js", "vendor/ocr/tesseract-core-lstm.wasm.js":"vendor/ocr/tesseract-core-lstm.wasm.js", "vendor/ocr/tesseract-core-simd-lstm.wasm.js":"vendor/ocr/tesseract-core-simd-lstm.wasm.js", "vendor/ocr/eng.traineddata.gz":"vendor/ocr/eng.traineddata.gz", "search.js": "search.js", "academic.js": "academic.js",
          "styles.css": "styles.css", "favicon.svg": "favicon.svg", "robots.txt": "robots.txt",
          "sitemap.xml": "sitemap.xml", "privacy.html": "privacy.html", "docs/dashboard.png": "docs/dashboard.png", "manifest.webmanifest": "manifest.webmanifest", "sw.js":"sw.js", "pwa.js":"pwa.js", "icons/icon-192.png":"icons/icon-192.png", "icons/icon-512.png":"icons/icon-512.png"}
 MIME = {".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".mjs":"text/javascript; charset=utf-8",
@@ -54,7 +55,7 @@ def valid_record(payload):
     def finite(value, low, high):
         return type(value) in (float,int) and low <= value <= high
     def target(value):
-        return isinstance(value,dict) and value.get("system") in ("UC","CSU") and all(isinstance(value.get(k),str) for k in ("university","major")) and finite(value.get("units"),0.5,200) and finite(value.get("targetGpa"),0,4)
+        return isinstance(value,dict) and value.get("system") in ("UC","CSU","Other") and all(isinstance(value.get(k),str) for k in ("university","major")) and finite(value.get("units"),0.5,200) and finite(value.get("targetGpa"),0,4)
     if not isinstance(payload,dict) or payload.get("version") != 1 or not target(payload.get("profile")):
         return False
     profile=payload["profile"]
@@ -90,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","same-origin")
         self.send_header("X-Frame-Options","SAMEORIGIN")
-        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'")
+        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'")
         if SECURE: self.send_header("Strict-Transport-Security","max-age=31536000")
         self.send_header("Cache-Control","public, max-age=300" if mime.startswith(("text/css","text/javascript","image/svg+xml","image/png")) else "no-store")
         if cookie: self.send_header("Set-Cookie",cookie)

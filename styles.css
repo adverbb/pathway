@@ -12,3 +12,13 @@ html[data-theme=dark] .app .ring small{color:#c0d0c3}html[data-theme=dark] .app 
 .pwa-update{position:fixed;bottom:15px;left:15px;z-index:100;box-shadow:0 3px 10px #203e3222}.prerequisite-list{margin:10px 0}.prerequisite-list .item{padding:9px;margin-top:6px}.app #pwa-install[hidden]{display:none}
 /* Academic intelligence views */
 .intelligence-card{margin-top:18px}.intelligence-grid{margin-top:18px}.program-card{margin:15px 0}.program-card h3,.semester-plan h3{margin:0 0 9px}.program-card .mini-stats{margin:14px 0}.upload-control{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);padding:12px;border-radius:8px;color:var(--ink);font-weight:600}.upload-control input{max-width:100%;font-size:13px}.semester-plan{padding:15px 0;border-top:1px solid var(--line)}.semester-plan .item{margin:8px 0}.semester-plan select{display:block;max-width:160px;margin-top:5px}.transcript-row{border:1px solid var(--line);border-radius:10px;margin:12px 0;padding:14px;min-width:0}.transcript-row legend{font-weight:700}.improved{color:#39764b;font-weight:650}.declined{color:#a45448;font-weight:650}.app aside{overflow-y:auto}.app .nav button{padding:10px 12px}.app .sidefoot{position:static;margin:25px 10px 0;padding-top:16px}.app .nav button span{width:23px}.app .primary.danger{background:#a43e36;color:white}@media(max-width:750px){.app .nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}.app .nav button{font-size:11px;min-height:32px;padding:5px 2px}.app .sidefoot{display:none}.app .nav button span{display:none}.intelligence-grid{grid-template-columns:1fr}.semester-plan .item{align-items:flex-start}.semester-plan select{max-width:120px}.upload-control{max-width:100%}}
+/* Shared forms and search results. Keep a reserved overlay inside the active dialog. */
+.autocomplete-field{position:relative;min-width:0;flex:1}
+.academic-autocomplete{position:absolute;left:0;right:0;top:100%;margin-top:3px;background:var(--card,#fff);border:1px solid var(--line);border-radius:10px;box-shadow:0 9px 28px #203e3221;max-height:min(270px,40vh);overflow:auto;z-index:40}
+.academic-autocomplete:empty{display:none}
+.academic-autocomplete .suggestion{min-height:50px;padding:9px 10px}
+.academic-autocomplete .result-text{line-height:1.35}
+.academic-autocomplete .suggestion[aria-selected=true]{outline-offset:-2px}
+.autocomplete-field:focus-within{z-index:45}
+.form-details:has(.autocomplete-field:focus-within){position:relative;z-index:46}
+@media(max-width:650px){.academic-autocomplete{max-height:min(242px,37vh)}.academic-autocomplete .suggestion{min-height:48px}}

@@ -54,9 +54,9 @@
       const item=items[index];
       let relevance=Math.max(score(item.title),score(item.code));
       if(relevance<1000)for(const field of item.fields||[]){relevance=Math.max(relevance,score(field));if(relevance===1000)break}
-      if(relevance>0)ranked.push({item,index,score:relevance});
+      if(relevance>0)ranked.push({item,index,score:relevance,priority:Number(item.contextPriority)||0});
     }
-    return ranked.sort((a,b)=>b.score-a.score||a.index-b.index).slice(0,limit).map(result=>result.item);
+    return ranked.sort((a,b)=>b.score-a.score||b.priority-a.priority||a.index-b.index).slice(0,limit).map(result=>result.item);
   }
   const escape = value => String(value??"").replace(/[&<>"']/g, ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   function highlight(value, query) {
@@ -89,7 +89,7 @@
     const close=()=>{clearTimeout(timer);opened=false;active=-1;panel.innerHTML="";sync()};
     const run=()=>{
       clearTimeout(timer);lastValue=input.value;active=-1;
-      const query=input.value;
+      const query=options.query?options.query(input.value):input.value;
       if(options.onQuery) options.onQuery(query);
       if(!normalize(query)&&!options.emptyItems){results=[];close();return}
       results=normalize(query)?rank(options.items(),query,8):options.emptyItems().slice(0,8);
@@ -97,12 +97,12 @@
       panel.innerHTML=results.length?results.map((item,index)=>'<div class="suggestion" role="option" id="'+panel.id+'-'+index+'" data-result-index="'+index+'" aria-selected="false">'+options.render(item,query)+'</div>').join(""):'<div class="search-empty" role="status">No matching results. Try a shorter or different search.</div>';
       sync();
     };
-    const schedule=()=>{clearTimeout(timer);timer=setTimeout(run,200)};
-    const choose=index=>{const item=results[index];if(!item)return;close();options.choose(item);};
+    const schedule=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(input.isConnected!==false)run()},200)};
+    const choose=index=>{const item=results[index];if(!item)return;close();options.choose(item);lastValue=input.value;};
     input.addEventListener("input",schedule);
     input.addEventListener("focus",()=>{if(normalize(input.value)||options.emptyItems)schedule()});
     input.addEventListener("keydown",event=>{
-      if(event.key==="Escape"&&(opened||lastValue!==input.value)){event.preventDefault();event.stopPropagation();close();return}
+      if(event.key==="Escape"&&(opened||lastValue!==input.value)){event.preventDefault();event.stopPropagation();close();lastValue=input.value;return}
       if(event.key==="ArrowDown"||event.key==="ArrowUp"){
         if(!opened||lastValue!==input.value) run();
         if(!results.length)return;

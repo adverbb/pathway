@@ -9,7 +9,7 @@ Pathway helps California community college students organize coursework, underst
 
 **[Open the live website](https://pathway-transfer-planner.lunarcarat2.chatgpt.site/)** · [Explore the UCLA demo](https://pathway-transfer-planner.lunarcarat2.chatgpt.site/demo) · [Download the source ZIP](https://github.com/adverbb/pathway/archive/refs/heads/main.zip)
 
-The hosted planner is free to use and keeps academic records in the visitor's browser. PDF transcript extraction uses the bundled Apache-2.0 PDF.js renderer locally; scanned documents require manual entry. The optional account service can be run locally from the repository.
+The hosted planner is free to use and keeps academic records in the visitor's browser. PDF transcript extraction uses PDF.js and a locally bundled Tesseract OCR engine for scanned pages. Every extracted row requires review. The optional account service can be run locally from the repository.
 
 ## Product preview
 
@@ -25,11 +25,11 @@ The screenshots below show the actual application using fictional UCLA transfer-
 - **Courses.** Current, upcoming, completed and withdrawn courses by semester, subject icons, grade checkmarks, notes, bookmarks, professor and department fields.
 - **Grading.** Points-based grades, weighted assignment categories, extra credit, ungraded work, configurable GPA forecast and required remaining scores.
 - **Transfer planning.** UC/CSU transfer classifications, target university comparison, catalog-year and GE pathway selections, requirement verification, sources and deadlines.
-- **Transcript review.** Locally extract course rows from text-based PDFs, correct fields, review repeat flags and confirm UC/CSU transfer classifications before import.
+- **Transcript review.** Locally extract course rows from text-based and scanned PDFs, correct fields, review repeat flags and confirm UC/CSU transfer classifications before import.
 - **University exploration.** Official UC and CSU baseline references, source-linked campus-major pathway import, requirement-by-requirement evaluation, TAG and ADT resource links.
 - **Course optimizer.** Search shared course alternatives across multiple reviewed pathways, enforce prerequisites, unit limits, term availability, deadlines and locked courses.
 - **What-if grades.** Compare and save hypothetical GPA scenarios without editing academic history.
-- **Search.** Accessible global search and course autocomplete with 200 ms debounce, eight suggestions, relevance ranking, highlights, keyboard navigation and Ctrl/Cmd+K.
+- **Search.** Context-aware autocomplete for courses, community colleges, universities, majors, departments, prerequisites and reviewed transfer requirements, with 200 ms debounce, eight suggestions, relevance ranking, highlights, keyboard navigation and Ctrl/Cmd+K.
 - **Data and accounts.** Local browser planning, JSON catalog and backup imports, reviewed CSV course import/export, calendar export, undo for deletions, optional account sync and account deletion.
 - **Design.** Responsive layouts, a collapsible desktop sidebar, light and dark themes, progressive disclosure, optional onboarding, an installable offline-capable PWA, and a public product landing page.
 
@@ -37,7 +37,7 @@ The screenshots below show the actual application using fictional UCLA transfer-
 
 ### Local planning with optional accounts
 
-Requires Python 3.11+ (no pip dependencies). Node.js 22+ is needed only for the automated tests and static build. The npm commands below use the npm CLI included with a standard Node.js installation. If npm is unavailable, run the equivalent Node commands directly: `node --test tests/app.test.cjs tests/intelligence.test.cjs`, `node scripts/build.cjs`, and `node --check` for each JavaScript file.
+Requires Python 3.11+ (no pip dependencies). Node.js 22+ is needed only for the automated tests and static build. The npm commands below use the npm CLI included with a standard Node.js installation. If npm is unavailable, run the equivalent Node commands directly: `node --test tests/*.test.cjs`, `node scripts/build.cjs`, and `node --check` for each JavaScript file.
 
 ```bash
 git clone https://github.com/adverbb/pathway.git
@@ -70,6 +70,9 @@ Pathway uses browser-native HTML, CSS and JavaScript, with an optional Python st
 | `planner.js` | Planner screens, forms, state migration and persistence |
 | `planner-base.css` | Planner component styles |
 | `styles.css` | Shared design tokens, responsive layouts and public styling |
+| `academic-directory.js`, `catalog-data.js` | Source-scoped search records and contextual catalog filtering |
+| `assist.js` | Local approved UC/CSU extract reader and exact COC record matching |
+| `vendor/ocr/` | Lazy-loaded OCR engine and English language model |
 | `search.js` | Search ranking, highlights and accessible autocomplete |
 | `academic.js` | Pure GPA, points, weighted grades and forecasting functions |
 | `formats.js` | CSV, calendar and prerequisite helpers |
@@ -85,7 +88,7 @@ Pathway uses browser-native HTML, CSS and JavaScript, with an optional Python st
 
 ### Search
 
-Data is indexed from student courses, imported catalogs, assignments, professors, course departments, university targets, majors, requirements and official linked resources. Exact and compact code matches are ranked first, followed by prefix/token matches, abbreviations and typo-tolerant matches. The fuzzy rank uses optimal string alignment (Damerau-style adjacent transposition handling) with bounded edit thresholds. For example, `calclus` can find Calculus when it exists in the catalog. The search does not invent missing campus services.
+Data is indexed from student courses, imported catalogs, assignments, professors, course departments, university targets, majors, requirements and official linked resources. Exact and compact code matches are ranked first, followed by prefix/token matches, abbreviations and typo-tolerant matches. The fuzzy rank uses optimal string alignment (Damerau-style adjacent transposition handling) with bounded edit thresholds. For example, `calclus` can find Calculus when it exists in the catalog. The built-in index includes 1,212 COC course records from the 2026–27 published catalog and addendum, 114 California community college directory entries, 31 UC/CSU undergraduate campuses plus Stanford, 166 COC degree/certificate program names and 143 active UCLA program listings. Select your college to filter course suggestions. Other colleges and universities can be extended with reviewed imports. Source links and coverage are documented in [Academic data](docs/ACADEMIC_DATA.md).
 
 ### Grade calculations
 
@@ -101,7 +104,7 @@ For weighted classes, enter category weights (e.g. `Homework:40, Exams:60`) in t
 - [CSU Transfer Planner](https://csutransfer.myliaison.com/).
 - [UC TAG](https://admission.universityofcalifornia.edu/admission-requirements/transfer-requirements/uc-transfer-programs/transfer-admission-guarantee-tag.html) and [CSU ADT](https://www.calstate.edu/apply/transfer/pages/ccc-associate-degree-for-transfer.aspx).
 
-The planner supports Cal-GETC, IGETC and CSU GE Breadth as student-selected pathways. It tracks student-entered source and catalog year, status and verification. It does **not** automatically determine authoritative course articulation or certify admission eligibility. Campus/major rules, residency, catalog year, transfer units and repeat policies must be confirmed with official sources and a counselor. No agreements are fabricated. The new planning engine accepts explicitly reviewed, source-linked datasets; see [Academic data format](docs/ACADEMIC_DATA.md). The public site does not yet include a comprehensive live ASSIST catalog or campus-specific TAG/ADT eligibility formulas.
+The planner supports Cal-GETC, IGETC and CSU GE Breadth as student-selected pathways. It tracks student-entered source and catalog year, status and verification. It does **not** automatically determine authoritative course articulation or certify admission eligibility. Campus/major rules, residency, catalog year, transfer units and repeat policies must be confirmed with official sources and a counselor. No agreements are fabricated. The new planning engine accepts explicitly reviewed, source-linked datasets; see [Academic data format](docs/ACADEMIC_DATA.md). Approved ASSIST UC and CSU standard extracts can be imported in Explore universities, where exact COC course codes, effective terms and units are matched automatically for review. Live agreement synchronization and campus-specific TAG/ADT eligibility formulas require additional official data and approved access.
 
 ### Catalog import
 

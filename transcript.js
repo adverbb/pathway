@@ -62,21 +62,52 @@
     for(const item of items){if(typeof item.str!=="string"||!item.str.trim())continue;const x=item.transform?.[4]||0,y=item.transform?.[5]||0;let line=lines.find(row=>Math.abs(row.y-y)<2.5);if(!line){line={y,items:[]};lines.push(line)}line.items.push({x,text:item.str})}
     return lines.sort((a,b)=>b.y-a.y).map(line=>line.items.sort((a,b)=>a.x-b.x).map(item=>item.text).join(" ")).join("\n");
   }
-  async function extractPdf(file){
+  let ocrLibrary;
+  function loadOcr(){
+    if(root.Tesseract)return Promise.resolve(root.Tesseract);
+    if(!ocrLibrary)ocrLibrary=new Promise((resolve,reject)=>{
+      const script=document.createElement("script");script.src="./vendor/ocr/tesseract.min.js";
+      script.onload=()=>resolve(root.Tesseract);script.onerror=()=>{ocrLibrary=null;script.remove();reject(Error("OCR engine could not load."))};document.head.append(script);
+    });
+    return ocrLibrary;
+  }
+  async function makeOcrWorker(progress){
+    const engine=await loadOcr(),base=new URL("./vendor/ocr/",location.href);
+    let timer;const pending=engine.createWorker("eng",1,{workerPath:new URL("worker.min.js",base).href,corePath:base.href,langPath:base.href,workerBlobURL:false,cacheMethod:"none",logger:message=>{if(message.status==="recognizing text")progress?.("Reading scanned page ("+Math.round(message.progress*100)+"%)…");else progress?.("Preparing local OCR: "+message.status+"…")}});
+    try{return await Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("OCR initialization timed out. Try again or enter courses manually.")),45000)})])}catch(err){pending.then(worker=>worker.terminate()).catch(()=>{});throw err}finally{clearTimeout(timer)}
+  }
+  async function extractPdf(file,progress){
     if(!file||file.size<=0||file.size>20_000_000||!file.name.toLowerCase().endsWith(".pdf"))throw Error("Choose a PDF file up to 20 MB.");
     const data=new Uint8Array(await file.arrayBuffer());
     if(new TextDecoder().decode(data.subarray(0,5))!=="%PDF-")throw Error("The selected file is not a valid PDF.");
     const pdfjs=await import("./vendor/pdfjs/pdf.min.mjs");
     pdfjs.GlobalWorkerOptions.workerSrc=new URL("./vendor/pdfjs/pdf.worker.min.mjs",location.href).href;
     const task=pdfjs.getDocument({data,isEvalSupported:false,disableFontFace:true,stopAtErrors:true,useWasm:false,disableAutoFetch:true});
+    let worker;
     try{
       const pdf=await task.promise;
       if(pdf.numPages>80)throw Error("Transcript PDFs are limited to 80 pages.");
-      const pages=[];
-      for(let page=1;page<=pdf.numPages;page++){const documentPage=await pdf.getPage(page),content=await documentPage.getTextContent();pages.push(textLines(content.items));documentPage.cleanup()}
-      const text=pages.join("\n");
-      return parseTranscript(text);
-    }finally{await task.destroy()}
+      const pages=[],warnings=[];let scans=0;
+      for(let page=1;page<=pdf.numPages;page++){
+        const documentPage=await pdf.getPage(page),content=await documentPage.getTextContent();
+        let text=textLines(content.items);
+        if(text.replace(/\s/g,"").length<30){
+          if(++scans>10){warnings.push("Only the first 10 scanned pages were processed; enter additional rows manually.");documentPage.cleanup();continue}
+          progress?.("Preparing local OCR for page "+page+"…");
+          try{
+            if(!worker)worker=await makeOcrWorker(progress);
+            const natural=documentPage.getViewport({scale:1}),scale=Math.min(2.5,2200/Math.max(natural.width,natural.height));
+            const viewport=documentPage.getViewport({scale}),canvas=document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+            await documentPage.render({canvasContext:canvas.getContext("2d"),viewport}).promise;
+            const recognized=await worker.recognize(canvas);canvas.width=canvas.height=0;text=recognized.data.text||text;
+          }catch(error){warnings.push("Scanned page "+page+" could not be read: "+error.message)}
+        }
+        pages.push(text);documentPage.cleanup();
+      }
+      const parsed=parseTranscript(pages.join("\n"));
+      if(scans)parsed.warnings.unshift("OCR was used on scanned pages. Check every course code, title, unit value, term and grade against the original.");
+      parsed.warnings.push(...warnings);return parsed;
+    }finally{if(worker)await worker.terminate();await task.destroy()}
   }
   root.PathwayTranscript={parseTranscript,textLines,extractPdf};
 })(globalThis);
