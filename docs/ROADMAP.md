@@ -26,3 +26,4 @@ Baseline checkpoint **9f734f6**. The current public release is a browser-local p
 ## Progress log
 
 - Baseline and audit recorded before implementation. Update this log with verification evidence at each checkpoint.
+- Academic safeguard checkpoint verified with 43 JavaScript tests. Program and requirement deadlines, pass equivalence, unresolved repeated coursework, prerequisite sequencing and duplicate unit projections are covered. Complex repeat/renewal and AP/IB rules still require reviewed campus-specific policies.

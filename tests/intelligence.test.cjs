@@ -3,7 +3,7 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const root=path.resolve(__dirname,".."),src=f=>fs.readFileSync(path.join(root,f),"utf8");
 const ctx=vm.createContext({URL,Date,TextDecoder});
-for(const file of ["transcript.js","intelligence.js","academic.js"])vm.runInContext(src(file),ctx);
+for(const file of ["transcript.js","academic.js","intelligence.js"])vm.runInContext(src(file),ctx);
 const T=ctx.PathwayTranscript,I=ctx.PathwayIntelligence,A=ctx.PathwayAcademic;
 test("recognizes COC style transcript rows, attempted/earned units, grades and terms",()=>{
  const parsed=T.parseTranscript("College of the Canyons\nFall 2026\nMATH-211 CALCULUS I 4.00 4.00 A 16.00\nENGL 101 COMPOSITION B 3.00 3.00 9.00\nPSYC-101 GENERAL PSYCHOLOGY 3.00 0.00 W 0.00\nSpring 2027\nCS 101 PROGRAMMING 3.00 IP");
@@ -28,3 +28,32 @@ test("bulk transcript edits preserve completed grades and leave missing grades f
 test("bulk transfer edits do not alter grades or other system classifications",()=>{const patch=(field,value)=>JSON.parse(JSON.stringify(T.bulkPatch({grade:"B",earned:"3"},field,value)));assert.deepEqual(patch("uc","yes"),{uc:"yes"});assert.deepEqual(patch("csu","no"),{csu:"no"});assert.deepEqual(patch("uc","unknown"),{uc:"unknown"});assert.deepEqual(patch("term"," Fall 2026 "),{term:"Fall 2026"});assert.deepEqual(patch("grade","A"),{grade:"A",status:"Completed",earned:""});assert.deepEqual(patch("invalid","yes"),{})});
 
 test("one-click completion and UC transfer preset preserves existing letter grades",()=>{const patch=JSON.parse(JSON.stringify(T.bulkPatch({grade:"B",earned:"3"},"completedUc","yes")));assert.deepEqual(patch,{status:"Completed",uc:"yes"});assert.deepEqual(JSON.parse(JSON.stringify(T.bulkPatch({grade:"W",earned:"0"},"completedUc","yes"))),{status:"Completed",grade:"",earned:"",uc:"yes"})});
+
+test("program deadlines apply to completed credits and requirement alternatives",()=>{
+ const p=program("deadline",[requirement("r",[["MATH 1"]],{deadlineTerm:"Fall 2028"})],{deadlineTerm:"Spring 2028",minUnits:3});
+ const course={code:"MATH 1",status:"Completed",grade:"A",units:3,transferUC:true,term:"Fall 2028"};
+ const late=I.evaluateProgram(p,[course]);assert.equal(late.results[0].status,"Missing");assert.equal(late.summary.earned,0);
+ const noTerm=I.evaluateProgram(p,[{...course,term:""}]);assert.equal(noTerm.summary.undated,1);assert.equal(noTerm.status,"Eligibility Cannot Yet Be Verified");
+ const timely=I.evaluateProgram(p,[{...course,term:"Spring 2028"}]);assert.equal(timely.status,"Requirements Currently Met");
+});
+test("pass equivalence is capped at a C and planned alternatives display the actual course",()=>{
+ const req=requirement("r",[["MATH 1"],["ALT 1"]]);
+ const history=[{code:"MATH 1",status:"Completed",grade:"P",passEquivalent:true},{code:"ALT 1",status:"Planned"}];
+ assert.equal(I.requirementResult(req,history).status,"Completed");
+ const higher=I.requirementResult({...req,minimumGrade:"B"},history);
+ assert.equal(higher.status,"Planned");assert.deepEqual(Array.from(higher.remaining),["ALT1"]);
+});
+test("unresolved repeated coursework blocks a positive eligibility status",()=>{
+ const p=program("repeat",[requirement("r",[["MATH 1"]])],{minUnits:6});
+ const c={code:"MATH 1",status:"Completed",grade:"A",units:3,transferUC:true};
+ const result=I.evaluateProgram(p,[c,{...c,term:"Fall 2027"}]);
+ assert.equal(result.summary.repeats,1);assert.equal(result.status,"Eligibility Cannot Yet Be Verified");
+});
+test("optimizer respects prerequisite dates and cannot re-use previously earned credit",()=>{
+ const history=[{code:"MATH 1",status:"Completed",grade:"A",units:3,term:"Fall 2027",transferUC:true}];
+ const p=program("repeat",[requirement("r",[["MATH 1","CS 1"]],{minimumGrade:"A+"})],{minUnits:7});
+ const result=I.optimize({dataset:{...data,programs:[p]},programIds:["repeat"],history,startTerm:"Fall 2027",endTerm:"Spring 2028",maxUnits:12,summer:false,winter:false});
+ assert.equal(result.status,"infeasible");
+ const q=I.optimize({dataset:data,programIds:["p2"],history,startTerm:"Fall 2027",endTerm:"Spring 2028",maxUnits:12,summer:false,winter:false});
+ assert.equal(q.status,"feasible");assert.equal(q.plan[0].term,"Spring 2028");
+});

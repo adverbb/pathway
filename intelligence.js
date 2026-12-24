@@ -1,13 +1,13 @@
 /* Source-backed transfer evaluation and bounded search for joint course plans. */
 (function(root){
   "use strict";
-  const GP={"A+":4,A:4,"A-":3.7,"B+":3.3,B:3,"B-":2.7,"C+":2.3,C:2,"C-":1.7,"D+":1.3,D:1,"D-":.7,F:0};
+  const academic=root.PathwayAcademic,GP=academic.gradePoints;
   const code=value=>String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
   const seasons=["Winter","Spring","Summer","Fall"];
   function termNumber(value){const m=/^(Winter|Spring|Summer|Fall)\s+(\d{4})$/i.exec(String(value||"").trim());if(!m)return null;return Number(m[2])*4+seasons.findIndex(x=>x.toLowerCase()===m[1].toLowerCase())}
   const termName=n=>seasons[n%4]+" "+Math.floor(n/4);
-  const validDate=value=>typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value));
-  function source(value){try{const url=new URL(value);return url.protocol==="https:"&&!!url.hostname}catch{return false}}
+  const validDate=value=>{if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const date=new Date(value);return !Number.isNaN(+date)&&date.toISOString().slice(0,10)===value};
+  function source(value){try{const url=new URL(value);return url.protocol==="https:"&&!!url.hostname&&!url.username&&!url.password}catch{return false}}
   const array=value=>Array.isArray(value);
   function verifyDataset(raw){
     if(!raw||raw.version!==1||typeof raw.institution!=="string"||!raw.institution.trim()||!array(raw.courses)||!array(raw.programs)||raw.courses.length>5000||raw.programs.length>250)throw Error("Dataset must contain a college, courses and programs (version 1).");
@@ -36,38 +36,53 @@
     }
     return raw;
   }
-  function passed(c,minimum="C"){if(c.status!=="Completed"||c.excludeCredit)return false;if(c.grade==="P")return c.passEquivalent===true||(!c.passEquivalent&&minimum==="C");return Object.hasOwn(GP,c.grade)&&GP[c.grade]>=GP[minimum]}
-  function verifiedPassed(c,minimum="C"){return c.status==="Completed"&&!c.excludeCredit&&(c.grade==="P"?c.passEquivalent===true:Object.hasOwn(GP,c.grade)&&GP[c.grade]>=GP[minimum])}
-  function requirementResult(requirement,history){
-    if(requirement.verified!==true||!requirement.alternatives.length)return{status:"Unverified",remaining:[]};
-    const threshold=requirement.minimumGrade||"C",deadline=termNumber(requirement.deadlineTerm);
-    const completed=key=>history.some(c=>code(c.code)===key&&verifiedPassed(c,threshold)&&(deadline===null||(termNumber(c.term)!==null&&termNumber(c.term)<=deadline)));
-    const planned=key=>history.some(c=>code(c.code)===key&&["In progress","Planned"].includes(c.status)&&(deadline===null||(termNumber(c.term)!==null&&termNumber(c.term)<=deadline)));
-    const options=requirement.alternatives.map(group=>group.map(code));
-    const missing=options.map(group=>group.filter(key=>!completed(key)));
-    if(missing.some(group=>!group.length))return{status:"Completed",remaining:[]};
-    if(missing.some(group=>group.every(planned)))return{status:"Planned",remaining:missing.sort((a,b)=>a.length-b.length)[0]};
-    return{status:"Missing",remaining:missing.sort((a,b)=>a.length-b.length)[0]};
+  const earlierDeadline=(a,b)=>Math.min(a??Infinity,b??Infinity);
+  function beforeDeadline(course,deadline){
+    const term=termNumber(course.term);
+    return !Number.isFinite(deadline)||(term!==null&&term<=deadline);
   }
-  function transferSummary(history,system){
-    const known=history.filter(c=>c["transfer"+system]===true);
-    const graded=known.filter(c=>c.status==="Completed"&&!c.excludeGpa&&Object.hasOwn(GP,c.grade));
-    const attempted=graded.reduce((n,c)=>n+c.units,0);
-    const earned=known.filter(c=>c.status==="Completed"&&!c.excludeCredit&&(c.grade==="P"||GP[c.grade]>0)).reduce((n,c)=>n+(Number.isFinite(c.earnedUnits)?c.earnedUnits:c.units),0);
-    const unknown=history.filter(c=>c.status==="Completed"&&typeof c["transfer"+system]!=="boolean").length;
-    return {gpa:attempted?graded.reduce((n,c)=>n+c.units*GP[c.grade],0)/attempted:null,earned,unknown,graded};
+  function verifiedPassed(c,minimum="C"){
+    return c.status==="Completed"&&!c.excludeCredit&&(c.grade==="P"?c.passEquivalent===true&&GP[minimum]<=GP.C:Object.hasOwn(GP,c.grade)&&GP[c.grade]>=GP[minimum]);
+  }
+  function requirementResult(requirement,history,programDeadline=null){
+    if(requirement.verified!==true||!requirement.alternatives.length)return{status:"Unverified",remaining:[]};
+    const deadline=earlierDeadline(programDeadline,termNumber(requirement.deadlineTerm));
+    const threshold=requirement.minimumGrade||"C";
+    const completed=key=>history.some(c=>code(c.code)===key&&verifiedPassed(c,threshold)&&beforeDeadline(c,deadline));
+    const planned=key=>history.some(c=>code(c.code)===key&&["In progress","Planned"].includes(c.status)&&beforeDeadline(c,deadline));
+    const missing=requirement.alternatives.map(group=>group.map(code).filter(key=>!completed(key))).sort((a,b)=>a.length-b.length);
+    if(!missing[0].length)return{status:"Completed",remaining:[]};
+    const plannedGroup=missing.find(group=>group.every(planned));
+    return plannedGroup?{status:"Planned",remaining:plannedGroup}:{status:"Missing",remaining:missing[0]};
+  }
+  function transferSummary(history,system,deadline=Infinity){
+    const completed=history.filter(c=>c.status==="Completed");
+    const known=completed.filter(c=>c["transfer"+system]===true&&beforeDeadline(c,deadline));
+    const graded=known.filter(academic.gradeIncluded);
+    const unknown=completed.filter(c=>beforeDeadline(c,deadline)&&typeof c["transfer"+system]!=="boolean").length;
+    const undated=Number.isFinite(deadline)?completed.filter(c=>c["transfer"+system]!==false&&termNumber(c.term)===null).length:0;
+    const attempts=new Map();
+    for(const c of known){
+      const key=code(c.code)+"|"+String(c.institution||"").trim().toLowerCase();
+      const counts=attempts.get(key)||{grade:0,credit:0};
+      counts.grade+=Number(academic.gradeIncluded(c));counts.credit+=Number(academic.earned(c));attempts.set(key,counts);
+    }
+    const repeats=[...attempts.values()].filter(x=>x.grade>1||x.credit>1).length;
+    return {gpa:academic.gpa(known),earned:academic.credits(known),unknown,undated,repeats,graded};
   }
   function evaluateProgram(program,history){
-    const summary=transferSummary(history,program.system==="ADT"?"CSU":program.system);
-    const results=program.requirements.map(r=>({requirement:r,...requirementResult(r,history)}));
+    const deadline=termNumber(program.deadlineTerm);
+    const system=program.system==="ADT"?"CSU":program.system;
+    const summary=transferSummary(history,system,deadline);
+    const results=program.requirements.map(r=>({requirement:r,...requirementResult(r,history,deadline)}));
     const completed=results.filter(r=>r.status==="Completed").length,missing=results.filter(r=>r.status==="Missing").length,unverified=results.filter(r=>r.status==="Unverified").length;
-    const gpaOK=program.minGpa==null?null:summary.gpa===null?null:summary.gpa>=program.minGpa;
+    const gpaOK=program.minGpa==null||summary.gpa===null?null:summary.gpa>=program.minGpa;
     const unitsOK=program.minUnits==null?null:summary.earned>=program.minUnits;
     let status="Eligibility Cannot Yet Be Verified";
-    if(program.verified===true&&program.completeData===true&&!unverified&&summary.unknown===0&&gpaOK!==null&&unitsOK!==null){
+    if(program.verified===true&&program.completeData===true&&!unverified&&summary.unknown===0&&summary.undated===0&&summary.repeats===0&&gpaOK!==null&&unitsOK!==null){
       if(!gpaOK)status="GPA Requirement Not Met";
       else if(completed===results.length&&unitsOK)status="Requirements Currently Met";
-      else if(!missing&&results.length){const system=program.system==="ADT"?"CSU":program.system;const deadline=termNumber(program.deadlineTerm);const future=history.filter(c=>["Planned","In progress"].includes(c.status)&&c["transfer"+system]===true&&(deadline===null||(termNumber(c.term)!==null&&termNumber(c.term)<=deadline)));const earnedKeys=new Set(history.filter(c=>c.status==="Completed"&&!c.excludeCredit&&(c.grade==="P"||GP[c.grade]>0)).map(c=>code(c.code)));const unique=new Map(future.filter(c=>!earnedKeys.has(code(c.code))).map(c=>[code(c.code),c]));status=summary.earned+[...unique.values()].reduce((n,c)=>n+c.units,0)>=program.minUnits?"On Track With Planned Coursework":"Additional Coursework Required";}
+      else if(!missing&&results.length){const future=history.filter(c=>["Planned","In progress"].includes(c.status)&&c["transfer"+system]===true&&(deadline===null||(termNumber(c.term)!==null&&termNumber(c.term)<=deadline)));const earnedKeys=new Set(history.filter(c=>c.status==="Completed"&&academic.earned(c)).map(c=>code(c.code)));const unique=new Map(future.filter(c=>!earnedKeys.has(code(c.code))).map(c=>[code(c.code),c]));status=summary.earned+[...unique.values()].reduce((n,c)=>n+c.units,0)>=program.minUnits?"On Track With Planned Coursework":"Additional Coursework Required";}
       else status="Additional Coursework Required";
     }
     return{program,summary,results,completed,missing,unverified,status,gpaOK,unitsOK};
@@ -81,14 +96,15 @@
     if(programs.some(p=>p.verified!==true||p.completeData!==true||p.requirements.some(r=>r.verified!==true||!r.alternatives.length)))return{status:"unverified",reason:"The selected pathways contain unverified or incomplete requirements."};
     history=history.filter(c=>!c.institution||String(c.institution).trim().toLowerCase()===dataset.institution.trim().toLowerCase());
     const catalog=new Map(dataset.courses.map(c=>[code(c.code),c]));
-    const completed=key=>history.some(c=>code(c.code)===key&&verifiedPassed(c,"C"));
+    const completedBefore=(key,term)=>history.some(c=>code(c.code)===key&&verifiedPassed(c,"C")&&termNumber(c.term)!==null&&termNumber(c.term)<term);
+    const completed=key=>completedBefore(key,terms.at(-1));
     const currentTerm=new Map();
     for(const c of history.filter(c=>c.status==="In progress"&&termNumber(c.term)!==null))currentTerm.set(code(c.code),termNumber(c.term));
     const locked=new Map(history.filter(c=>c.status==="Planned"&&c.locked).map(c=>[code(c.code),termNumber(c.term)]));
     const requirements=programs.flatMap(p=>p.requirements.map(r=>({r,p})));
     const choices=requirements.map(({r,p})=>{
       const deadline=Math.min(termNumber(p.deadlineTerm)??terms.at(-1),termNumber(r.deadlineTerm)??terms.at(-1));
-      const opts=r.alternatives.map(group=>group.map(code).filter(key=>!history.some(c=>code(c.code)===key&&verifiedPassed(c,r.minimumGrade||"C")&&termNumber(c.term)!==null&&termNumber(c.term)<=deadline)));
+      const opts=r.alternatives.map(group=>group.map(code).filter(key=>!history.some(c=>code(c.code)===key&&verifiedPassed(c,r.minimumGrade||"C")&&beforeDeadline(c,deadline))));
       return{opts,deadline};
     });
     const maxSteps=60000;let steps=0,limited=false,best=null,firstReason="";
@@ -116,22 +132,26 @@
         const c=catalog.get(key);if(!c||t>(deadlines.get(key)??terms.at(-1))||loads.get(t)+c.units>maxUnits)return false;
         if(locked.has(key)&&locked.get(key)!==t)return false;
         if(c.offeredTerms?.length&&!c.offeredTerms.includes(seasons[t%4])&&!c.offeredTerms.includes(termName(t)))return false;
-        for(const k of (c.prerequisites||[]).map(code)){if(completed(k))continue;const at=assignment.get(k)??currentTerm.get(k);if(at==null||at>=t)return false}
-        for(const k of (c.corequisites||[]).map(code)){if(completed(k))continue;const at=assignment.get(k)??currentTerm.get(k);if(at!=null&&at>t)return false}
+        for(const k of (c.prerequisites||[]).map(code)){if(completedBefore(k,t))continue;const at=assignment.get(k)??currentTerm.get(k);if(at==null||at>=t)return false}
+        for(const k of (c.corequisites||[]).map(code)){if(completedBefore(k,t+1))continue;const at=assignment.get(k)??currentTerm.get(k);if(at!=null&&at>t)return false}
         for(const [other,at] of assignment){const o=catalog.get(other);if((o.prerequisites||[]).map(code).includes(key)&&t>=at)return false;if((o.corequisites||[]).map(code).includes(key)&&t>at)return false}
         return true;
       }
       function schedule(){
         if(++steps>maxSteps){limited=true;return}
         if(assignment.size===all.length){
-          for(const key of all){const c=catalog.get(key),at=assignment.get(key);if((c.corequisites||[]).map(code).some(k=>!completed(k)&&((assignment.get(k)??currentTerm.get(k))==null||(assignment.get(k)??currentTerm.get(k))>at)))return}
+          for(const key of all){const c=catalog.get(key),at=assignment.get(key);if((c.corequisites||[]).map(code).some(k=>!completedBefore(k,at+1)&&((assignment.get(k)??currentTerm.get(k))==null||(assignment.get(k)??currentTerm.get(k))>at)))return}
           for(const program of programs){
             if(program.minUnits==null&&program.minGpa==null)continue;
             const system=program.system==="ADT"?"CSU":program.system;
-            const earned=transferSummary(history,system).earned;
-            const current=history.filter(c=>c.status==="In progress"&&c["transfer"+system]===true&&termNumber(c.term)!==null&&termNumber(c.term)<=(termNumber(program.deadlineTerm)??terms.at(-1))).reduce((n,c)=>n+c.units,0);
-            const scheduled=all.filter(key=>catalog.get(key)["transfer"+system]===true&&assignment.get(key)<=(termNumber(program.deadlineTerm)??terms.at(-1))).reduce((n,key)=>n+catalog.get(key).units,0);
-            const summary=transferSummary(history,system),oldUnits=summary.graded.reduce((n,c)=>n+c.units,0),oldPoints=summary.graded.reduce((n,c)=>n+c.units*GP[c.grade],0);if(program.minGpa!=null&&(oldUnits+current+scheduled)>0&&(oldPoints+4*(current+scheduled))/(oldUnits+current+scheduled)<program.minGpa){fail("Even an all-A scenario cannot meet the imported minimum GPA before the deadline.");return}
+            const deadline=Math.min(termNumber(program.deadlineTerm)??terms.at(-1),terms.at(-1));
+            const summary=transferSummary(history,system,deadline);
+            const earned=summary.earned;
+            const counted=new Set(history.filter(c=>c["transfer"+system]===true&&academic.earned(c)&&beforeDeadline(c,deadline)).map(c=>code(c.code)));
+            const addsCredit=(key,units)=>{if(counted.has(key))return 0;counted.add(key);return units};
+            const current=history.filter(c=>c.status==="In progress"&&c["transfer"+system]===true&&beforeDeadline(c,deadline)).reduce((n,c)=>n+addsCredit(code(c.code),c.units),0);
+            const scheduled=all.filter(key=>catalog.get(key)["transfer"+system]===true&&assignment.get(key)<=deadline).reduce((n,key)=>n+addsCredit(key,catalog.get(key).units),0);
+            const oldUnits=summary.graded.reduce((n,c)=>n+c.units,0),oldPoints=summary.graded.reduce((n,c)=>n+c.units*GP[c.grade],0);if(program.minGpa!=null&&(oldUnits+current+scheduled)>0&&(oldPoints+4*(current+scheduled))/(oldUnits+current+scheduled)<program.minGpa){fail("Even an all-A scenario cannot meet the imported minimum GPA before the deadline.");return}
             if(program.minUnits!=null&&earned+current+scheduled<program.minUnits){fail("The selected requirements do not supply enough verified transferable units. Add verified elective or GE requirements before optimizing.");return}
           }
           const end=Math.max(terms[0],...assignment.values()),summerCount=[...assignment.values()].filter(t=>t%4===2).length;
