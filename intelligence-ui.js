@@ -87,11 +87,29 @@ function reviewDialog(parsed){
  d.showModal();bindAcademicFields(d);bindBulkReview(d.querySelector("#transcript-review-form"));
 }
 function saveTranscript(form){
+ for(const control of form.querySelectorAll('[aria-invalid="true"]')){control.removeAttribute("aria-invalid");control.removeAttribute("aria-describedby")}
+ const alert=$("#transcript-review-error");alert.textContent="";form.querySelector(".row").before(alert);
  const data=new FormData(form),institution=String(data.get("institution")||"").trim(),fresh=[],seen=new Set(state.courses.map(c=>I.code(c.code)+"|"+c.term.toLowerCase()));let duplicates=0;
  for(let i=0;i<review.rows.length;i++){
    const s="-"+i;if(!data.has("include"+s))continue;
    const read=name=>String(data.get(name+s)||"").trim(),courseCode=read("code"),title=read("title"),term=read("term"),units=Number(read("units")),earnedRaw=read("earned"),earnedUnits=earnedRaw===""?null:Number(earnedRaw),status=read("status"),grade=read("grade");
-   if(!courseCode||!title||!term||!Number.isFinite(units)||units<.5||units>30||(earnedUnits!=null&&(!Number.isFinite(earnedUnits)||earnedUnits<0||earnedUnits>units))||(status==="Completed"&&!grade)||(["In progress","Planned"].includes(status)&&grade)){$("#transcript-review-error").textContent="Review row "+(i+1)+": check course, term, units, status and grade.";return}
+   const problem=[
+     [!courseCode,"code","Enter a course code."],
+     [!title,"title","Enter a course title."],
+     [!term,"term","Enter the transcript term."],
+     [!Number.isFinite(units)||units<.5||units>30,"units","Enter attempted units between 0.5 and 30."],
+     [earnedUnits!=null&&(!Number.isFinite(earnedUnits)||earnedUnits<0||earnedUnits>units),"earned","Earned units cannot exceed attempted units."],
+     [status==="Completed"&&!grade,"grade","Select the final grade or revise the course status."],
+     [["In progress","Planned"].includes(status)&&grade,"grade","Clear the final grade or revise the course status."]
+   ].find(([invalid])=>invalid);
+   if(problem){
+     const [,field,message]=problem;
+     const alert=$("#transcript-review-error"),control=form.elements.namedItem(field+s);
+     control.closest(".field").append(alert);
+     alert.textContent=(courseCode||"Course "+(i+1))+". "+message;
+     control.setAttribute("aria-invalid","true");control.setAttribute("aria-describedby",alert.id);control.focus();
+     return;
+   }
    const key=I.code(courseCode)+"|"+term.toLowerCase();if(seen.has(key)){duplicates++;continue}seen.add(key);
    const uc=read("uc"),csu=read("csu");
    fresh.push({id:uid(),institution,code:courseCode,title,term,units,earnedUnits,status:grade==="W"?"Withdrawn":status,grade:status==="Withdrawn"?"W":grade,area:"",transfer:uc==="yes"||csu==="yes",transferUC:uc==="unknown"?null:uc==="yes",transferCSU:csu==="unknown"?null:csu==="yes",excludeGpa:data.has("excludeGpa"+s),excludeCredit:data.has("excludeCredit"+s)});

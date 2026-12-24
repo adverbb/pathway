@@ -30,3 +30,9 @@ html[data-theme=dark] .app .ring small{color:#c0d0c3}html[data-theme=dark] .app 
 @media(max-width:550px){.transcript-bulk{padding:11px}.bulk-actions button{flex-basis:100%}.bulk-feedback p{min-width:0}}
 
 .bulk-actions .bulk-combined{flex-basis:100%}
+.start-plan{max-width:690px;padding:24px 24px 20px;border:1px solid var(--line);border-left:4px solid #6d8e58;border-radius:8px;background:var(--white)}
+.start-plan h2{margin:0 0 8px;font-size:clamp(20px,3vw,25px)}.start-plan>p{color:var(--muted);margin:0 0 16px}
+.start-plan .start-links{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin:16px 0 0;font-size:13px}
+.start-plan a{color:var(--ink);text-underline-offset:3px}
+#transcript-review-form [aria-invalid=true]{border-color:#a45448}
+@media(max-width:600px){.start-plan{padding:17px}.start-plan .row button{flex:1 1 auto}}

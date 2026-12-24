@@ -33,6 +33,10 @@ The screenshots below show the actual application using fictional UCLA transfer-
 - **Data and accounts.** Local browser planning, JSON catalog and backup imports, reviewed CSV course import/export, calendar export, undo for deletions, optional account sync and account deletion.
 - **Design.** Responsive layouts, a collapsible desktop sidebar, light and dark themes, progressive disclosure, optional onboarding, an installable offline-capable PWA, and a public product landing page.
 
+## Production development
+
+See the [audit and roadmap](docs/ROADMAP.md), [operations and cost model](docs/PRODUCTION.md), and [verification report](docs/QA.md). The public planner runs in the browser. The optional account service is a development and single-instance pilot.
+
 ## Getting started
 
 ### Local planning with optional accounts

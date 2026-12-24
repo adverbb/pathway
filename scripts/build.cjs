@@ -32,9 +32,9 @@ if (publicSite) {
     .replace('<script src="account.js?v=4"></script>', "")
     .replace('<button class="secondary" id="account-button">Sign in</button>', '<button class="secondary" id="account-button" hidden>Sign in</button>')
     .replace("Local or account storage.", "Your records stay on this device.");
-  write("app.html", app.replace('<script src="planner.js?v=4"></script>','<script src="planner-public-v4.js"></script>'));
+  write("app.html", app.replace('<script src="planner.js?v=10"></script>','<script src="planner-public-v5.js"></script>'));
   write("planner.html", read("app.html"));
-  write("planner-public-v4.js",read("planner.js"));
+  write("planner-public-v5.js",read("planner.js"));
   write("privacy.html", read("privacy.html")
     .replace(/<h2>Optional accounts<\/h2><p>.*?<\/p>/s, '<h2>Public version</h2><p>This public version stores academic records in your browser. It has no account server.</p>')
     .replace(/For the optional account service, open Account, choose Delete account, and confirm with your password\..*?retention policies\. /s, "")
@@ -49,7 +49,7 @@ if (publicSite) {
   write("pwa.js", 'if("serviceWorker" in navigator){navigator.serviceWorker.getRegistrations().then(registrations=>Promise.all(registrations.filter(reg=>reg.scope===new URL("./",location.href).href).map(reg=>reg.unregister()))).catch(()=>{});if("caches" in window)caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith("pathway-public-shell-")).map(key=>caches.delete(key)))).catch(()=>{})}\n');
 }
 write("demo.html", read("app.html").replace("<title>Planner | Pathway</title>", "<title>UCLA Demo | Pathway</title>").replace("<html ", '<html data-demo="true" '));
-if(!publicSite){fs.rmSync(path.join(dist,"planner.html"),{force:true});for(const version of [2,3,4])fs.rmSync(path.join(dist,"planner-public-v"+version+".js"),{force:true})}
+if(!publicSite){fs.rmSync(path.join(dist,"planner.html"),{force:true});for(const version of [2,3,4,5])fs.rmSync(path.join(dist,"planner-public-v"+version+".js"),{force:true})}
 const publicUrl = process.env.PATHWAY_PUBLIC_URL;
 if (publicUrl) {
   const url = new URL(publicUrl);

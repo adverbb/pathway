@@ -1,6 +1,6 @@
 # Pathway implementation checklist
 
-Last verified against the current private repository.
+The public demo is browser-local. See the [production roadmap](ROADMAP.md) for current milestones and approval gates.
 
 ## Phase 1 — baseline and academic correctness
 - [x] Preserve local planner records and existing course/assignment model
@@ -27,16 +27,18 @@ Last verified against the current private repository.
 - [x] Requirements with source, status, catalog year and university comparison
 - [x] Student-entered prerequisite planning check
 - [ ] Authorized statewide articulation ingestion, TAG/ADT rule modeling and source updates
-- [ ] Full prerequisite graph and institution-specific rules
-- [ ] Authorized Canvas/LMS or transcript parsing with review
+- [x] Bounded prerequisite and corequisite scheduling against a reviewed dataset
+- [ ] Institution-specific repeat, AP/IB and renewal rules
+- [x] Local text and scanned transcript imports with row review and bulk editing
+- [ ] Authorized Canvas/LMS integration
 - [ ] Opt-in reminders and production feedback channel
 
 ## Phase 4 — platform and deployment
 - [x] Public landing, privacy information and search metadata
 - [x] Installable PWA assets, offline public-shell cache, update prompt
 - [x] Static build, container configuration, HTTPS origin and backup procedures
-- [x] Private GitHub repository, CI and release archive
-- [ ] User-approved production hosting, custom domain and third-party identity setup
+- [x] Public GitHub repository, CI and release archive
+- [ ] Custom domain and managed identity for an approved public account rollout
 - [ ] Production errors/health monitoring and disaster-recovery drills
 - [ ] Cross-browser device matrix, independent accessibility and security assessment
 - [ ] Production Lighthouse/Core Web Vitals measurements
