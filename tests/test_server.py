@@ -1,5 +1,6 @@
-import importlib.util, json, tempfile, threading, unittest, urllib.request, urllib.error, http.cookiejar
+import importlib.util, json, tempfile, threading, unittest, urllib.request, urllib.error, http.cookiejar, sqlite3, subprocess, sys
 from pathlib import Path
+from contextlib import closing
 spec=importlib.util.spec_from_file_location("pathway_server",Path(__file__).parents[1]/"server.py")
 server=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
@@ -57,6 +58,41 @@ class Accounts(unittest.TestCase):
         self.assertEqual(self.request(c,"/api/health")[1],{"status":"ok"})
         for path in ("/manifest.webmanifest","/sw.js","/icons/icon-192.png","/formats.js"):
             with c.open(self.origin+path,timeout=5) as response:self.assertEqual(response.status,200)
+    def test_academic_flags_are_validated_and_backup_restores_records(self):
+        client=self.client()
+        user={"email":"restore@example.test","password":"test-restore-password"}
+        self.assertEqual(self.request(client,"/api/register","POST",user)[0],200)
+        records={"version":1,"profile":{"name":"","college":"Example College","system":"UC","university":"","major":"","units":60,"targetGpa":3},"courses":[{"id":"c1","code":"TEST 100","title":"Synthetic course","term":"Fall 2026","area":"","grade":"A","units":3,"earnedUnits":4,"transfer":True,"transferUC":True,"status":"Completed"}],"assignments":[],"requirements":[]}
+        self.assertEqual(self.request(client,"/api/records","PUT",{"revision":0,"data":records})[0],400)
+        records["courses"][0]["earnedUnits"]=3
+        records["courses"][0]["transferUC"]="yes"
+        self.assertEqual(self.request(client,"/api/records","PUT",{"revision":0,"data":records})[0],400)
+        records["courses"][0]["transferUC"]=True
+        self.assertEqual(self.request(client,"/api/records","PUT",{"revision":0,"data":records})[0],200)
+        with tempfile.TemporaryDirectory() as directory:
+            backup=Path(directory)/"restored.sqlite3"
+            tool=Path(__file__).parents[1]/"scripts"/"backup.py"
+            subprocess.run([sys.executable,str(tool),str(server.DB),str(backup)],check=True,capture_output=True)
+            with closing(sqlite3.connect(backup)) as restored, restored:
+                row=restored.execute("SELECT revision,payload FROM records JOIN users ON records.user_id=users.id WHERE users.email=?",(user["email"],)).fetchone()
+                self.assertEqual(row,(1,json.dumps(records,allow_nan=False,separators=(",",":"))))
+                self.assertEqual(restored.execute("PRAGMA integrity_check").fetchone(),("ok",))
+                restored.execute("DELETE FROM records")
+            self.assertEqual(self.request(client,"/api/records")[1]["data"],records)
+
+    def test_logging_uses_fixed_route_categories(self):
+        with self.assertLogs(server.LOG,level="INFO") as logged:
+            self.assertEqual(self.request(self.client(),"/private@example.test?hidden=example")[0],404)
+        self.assertIn("route=static-or-unknown",logged.output[0])
+        self.assertNotIn("example",logged.output[0])
+
+    def test_rate_limit_bounds_repeated_actions(self):
+        key=("test","synthetic")
+        self.assertTrue(all(server.allow_attempt(key) for _ in range(server.ATTEMPT_LIMIT)))
+        self.assertFalse(server.allow_attempt(key))
+        with server.LOCK:
+            server.ATTEMPTS[key]=(server.time.monotonic()-server.ATTEMPT_WINDOW,server.ATTEMPT_LIMIT)
+        self.assertTrue(server.allow_attempt(key))
     def test_invalid_credentials(self):
         self.assertEqual(self.request(self.client(),"/api/register","POST",{"email":"invalid","password":"short"})[0],400)
 if __name__=="__main__":unittest.main()

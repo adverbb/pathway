@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 from threading import Lock
+import logging, re
 from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parent
@@ -17,6 +18,12 @@ MAX_BODY = 2 * 1024 * 1024
 DAYS = 7 * 24 * 3600
 ATTEMPTS = {}
 LOCK = Lock()
+ATTEMPT_LIMIT = 10
+ATTEMPT_WINDOW = 300
+MAX_ATTEMPT_KEYS = 4096
+REQUEST_TIMEOUT = 10
+API_ROUTES = frozenset(('/api/health', '/api/session', '/api/records', '/api/register', '/api/login', '/api/logout', '/api/delete-account'))
+LOG = logging.getLogger('pathway.request')
 FILES = {"": "index.html", "index.html": "index.html", "app.html": "app.html", "demo.html": "app.html",
          "account.js": "account.js", "formats.js":"formats.js", "planner.js":"planner.js", "planner-base.css":"planner-base.css", "assist.js":"assist.js", "catalog-data.js":"catalog-data.js", "academic-directory.js":"academic-directory.js", "reference-data.js":"reference-data.js", "intelligence.js":"intelligence.js", "transcript.js":"transcript.js", "intelligence-ui.js":"intelligence-ui.js", "vendor/pdfjs/pdf.min.mjs":"vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs":"vendor/pdfjs/pdf.worker.min.mjs", "vendor/pdfjs/LICENSE":"vendor/pdfjs/LICENSE",
 "vendor/ocr/tesseract.min.js":"vendor/ocr/tesseract.min.js", "vendor/ocr/worker.min.js":"vendor/ocr/worker.min.js", "vendor/ocr/tesseract-core-lstm.wasm.js":"vendor/ocr/tesseract-core-lstm.wasm.js", "vendor/ocr/tesseract-core-simd-lstm.wasm.js":"vendor/ocr/tesseract-core-simd-lstm.wasm.js", "vendor/ocr/eng.traineddata.gz":"vendor/ocr/eng.traineddata.gz", "search.js": "search.js", "academic.js": "academic.js",
@@ -37,6 +44,9 @@ def connect():
 def initialize():
     DB.parent.mkdir(parents=True, exist_ok=True)
     with connect() as db:
+        version=db.execute("PRAGMA user_version").fetchone()[0]
+        if version not in (0,1):
+            raise RuntimeError("Unsupported Pathway database version.")
         db.executescript("""
         CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, password TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
@@ -51,12 +61,28 @@ def password_hash(password, salt):
 def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
+def allow_attempt(key):
+    now = time.monotonic()
+    with LOCK:
+        if len(ATTEMPTS)>=MAX_ATTEMPT_KEYS:
+            for expired in [k for k,(start,_) in ATTEMPTS.items() if now-start>=ATTEMPT_WINDOW]:
+                del ATTEMPTS[expired]
+            if key not in ATTEMPTS and len(ATTEMPTS)>=MAX_ATTEMPT_KEYS:
+                return False
+        start,count=ATTEMPTS.get(key,(now,0))
+        if now-start>=ATTEMPT_WINDOW:
+            start,count=now,0
+        if count>=ATTEMPT_LIMIT:
+            return False
+        ATTEMPTS[key]=(start,count+1)
+        return True
+
 def valid_record(payload):
     def finite(value, low, high):
         return type(value) in (float,int) and low <= value <= high
     def target(value):
         return isinstance(value,dict) and value.get("system") in ("UC","CSU","Other") and all(isinstance(value.get(k),str) for k in ("university","major")) and finite(value.get("units"),0.5,200) and finite(value.get("targetGpa"),0,4)
-    if not isinstance(payload,dict) or payload.get("version") != 1 or not target(payload.get("profile")):
+    if not isinstance(payload,dict) or type(payload.get("version")) is not int or payload["version"] != 1 or not target(payload.get("profile")):
         return False
     profile=payload["profile"]
     if not all(isinstance(profile.get(k),str) for k in ("name","college")):
@@ -71,6 +97,10 @@ def valid_record(payload):
     for c in payload["courses"]:
         if not all(isinstance(c.get(k),str) for k in ("code","title","term","area","grade")) or not c["code"].strip() or not c["title"].strip() or not finite(c.get("units"),0.5,30) or type(c.get("transfer")) is not bool or c.get("status") not in ("Completed","In progress","Planned","Withdrawn") or c["grade"] not in ("","A+","A","A-","B+","B","B-","C+","C","C-","D+","D","D-","F","P","NP","W"):return False
         if c["status"]=="Completed" and not c["grade"]:return False
+        if c.get("earnedUnits") is not None and not finite(c["earnedUnits"],0,c["units"]):return False
+        if any(c.get(field) is not None and type(c[field]) is not bool for field in ("transferUC","transferCSU","excludeGpa","excludeCredit","passEquivalent","locked")):return False
+        if any(c.get(field) is not None and not isinstance(c[field],str) for field in ("institution","professor","department","weights")):return False
+        if c.get("targetGrade") is not None and not finite(c["targetGrade"],0,100):return False
     course_ids={c["id"] for c in payload["courses"]}
     for a in payload["assignments"]:
         if not isinstance(a.get("course"),str) or a["course"] not in course_ids or not isinstance(a.get("title"),str) or not a["title"].strip() or not isinstance(a.get("due"),str) or type(a.get("done")) is not bool:return False
@@ -81,9 +111,17 @@ def valid_record(payload):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "Pathway"
+    timeout = REQUEST_TIMEOUT
     def log_message(self, fmt, *args):
-        # Request paths only; never log credentials or academic payload.
-        print("%s %s" % (self.command, urlsplit(self.path).path))
+        pass
+
+    def log_request(self, code="-", size="-"):
+        # Log a fixed route category, never any user-supplied path or headers.
+        path=getattr(self,"path","").partition("?")[0]
+        route=path if path in API_ROUTES else "static-or-unknown"
+        method=self.command if self.command in ("GET","POST","PUT","HEAD","OPTIONS") else "other"
+        LOG.info("http_request method=%s route=%s status=%s",method,route,code)
+
     def headers_for(self, status, mime, length, cookie=None):
         self.send_response(status)
         self.send_header("Content-Type",mime)
@@ -105,11 +143,17 @@ class Handler(BaseHTTPRequestHandler):
             raise PermissionError("Cross-origin request rejected")
         if not self.headers.get("Content-Type","").startswith("application/json"):
             raise ValueError("JSON required")
-        length=int(self.headers.get("Content-Length","0"))
+        lengths=self.headers.get_all("Content-Length",[])
+        if len(lengths)!=1 or self.headers.get("Transfer-Encoding") or not re.fullmatch(r"[0-9]{1,8}",lengths[0]):
+            raise ValueError("Invalid request framing")
+        length=int(lengths[0])
         if not 0<length<=MAX_BODY:
             raise ValueError("Invalid request size")
         def reject_constant(value): raise ValueError("Invalid JSON number")
-        return json.loads(self.rfile.read(length),parse_constant=reject_constant)
+        raw=self.rfile.read(length)
+        if len(raw)!=length:
+            raise ValueError("Incomplete request body")
+        return json.loads(raw,parse_constant=reject_constant)
     def user(self,db):
         cookie=SimpleCookie()
         try: cookie.load(self.headers.get("Cookie",""))
@@ -123,7 +167,10 @@ class Handler(BaseHTTPRequestHandler):
         route=urlsplit(self.path).path
         if route=="/api/health":
             try:
-                with connect() as db: db.execute("SELECT 1").fetchone()
+                with connect() as db:
+                    version=db.execute("PRAGMA user_version").fetchone()[0]
+                    db.execute("SELECT user_id, revision, payload FROM records LIMIT 0").fetchall()
+                    if version!=1:return self.reply(503,{"status":"unavailable"})
                 return self.reply(200,{"status":"ok"})
             except sqlite3.Error:return self.reply(503,{"status":"unavailable"})
         if route in ("/api/session","/api/records"):
@@ -156,17 +203,16 @@ class Handler(BaseHTTPRequestHandler):
             route=urlsplit(self.path).path
             with connect() as db:
                 if route in ("/api/register","/api/login") and self.command=="POST":
-                    email=str(payload.get("email","")).strip().lower()
+                    if not allow_attempt(("auth",self.client_address[0])):
+                        return self.reply(429,{"error":"Too many attempts. Try again in five minutes."})
+                    email=payload.get("email","")
                     password=payload.get("password","")
-                    if not isinstance(password,str) or not 12<=len(password)<=128 or "@" not in email or len(email)>254:
-                        return self.reply(400,{"error":"Enter an email and a password of 12–128 characters."})
-                    now=time.time(); addr=self.client_address[0]
-                    with LOCK:
-                        for key,entry in list(ATTEMPTS.items()):
-                            if now-entry[0]>300:ATTEMPTS.pop(key,None)
-                        count=ATTEMPTS.get(addr,(now,0))
-                        if count[1]>=10:return self.reply(429,{"error":"Too many attempts. Try again in five minutes."})
-                        ATTEMPTS[addr]=(count[0],count[1]+1)
+                    if not isinstance(email,str) or not isinstance(password,str) or not 12<=len(password)<=128:
+                        return self.reply(400,{"error":"Enter an email and a password of 12-128 characters."})
+                    email=email.strip().lower()
+                    if len(email)>254 or not re.fullmatch(r"[^@\s]+@[^@\s]+",email):
+                        return self.reply(400,{"error":"Enter a valid email address."})
+                    now=time.time()
                     if route=="/api/register":
                         salt=secrets.token_hex(16)
                         try:
@@ -193,6 +239,8 @@ class Handler(BaseHTTPRequestHandler):
                 if route=="/api/delete-account" and self.command=="POST":
                     password=payload.get("password","")
                     if payload.get("confirm")!="DELETE" or not isinstance(password,str) or not 12<=len(password)<=128:return self.reply(400,{"error":"Confirm deletion and enter your password."})
+                    if not allow_attempt(("delete",user[0])):
+                        return self.reply(429,{"error":"Too many attempts. Try again in five minutes."})
                     row=db.execute("SELECT salt,password FROM users WHERE id=?",(user[0],)).fetchone()
                     if not row or not hmac.compare_digest(password_hash(password,row[0]),row[1]):return self.reply(401,{"error":"Invalid password"})
                     db.execute("DELETE FROM users WHERE id=?",(user[0],))
@@ -211,7 +259,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200,{"revision":revision+1})
                 return self.reply(404,{"error":"Not found"})
         except PermissionError as exc:return self.reply(403,{"error":str(exc)})
-        except (ValueError,TypeError,OverflowError):return self.reply(400,{"error":"Invalid request"})
+        except TimeoutError:return self.reply(408,{"error":"Request timed out"})
+        except (ValueError,TypeError,OverflowError,RecursionError):return self.reply(400,{"error":"Invalid request"})
         except sqlite3.Error:return self.reply(503,{"error":"Storage temporarily unavailable"})
 
 if __name__=="__main__":
@@ -220,5 +269,6 @@ if __name__=="__main__":
     port=int(os.environ.get("PATHWAY_PORT","8025"))
     if not SECURE and bind not in ("127.0.0.1","localhost","::1"):
         raise SystemExit("Set an HTTPS PATHWAY_ORIGIN before serving on a non-loopback address.")
+    logging.basicConfig(level=logging.INFO,format="%(levelname)s %(message)s")
     print(f"Pathway listening on {bind}:{port}")
     ThreadingHTTPServer((bind,port),Handler).serve_forever()
