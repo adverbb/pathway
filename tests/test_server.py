@@ -158,6 +158,33 @@ class Accounts(unittest.TestCase):
         with patch.object(provider,"request",return_value={"id":"12345678-1234-1234-1234-123456789012","email":"student@example.test"}):
             with self.assertRaises(server.AuthError):provider.verified_identity({"access_token":"stub"})
 
+    def test_wsgi_entry_point_keeps_health_cookies_and_private_sync(self):
+        from wsgiref.simple_server import make_server
+        # Import against the isolated test database and the same server module.
+        with patch.dict(sys.modules,{"server":server}):
+            import wsgi
+        bridge=make_server("127.0.0.1",0,wsgi.application)
+        worker=threading.Thread(target=bridge.serve_forever,daemon=True)
+        origin=server.ORIGIN
+        self.origin=server.ORIGIN=f"http://127.0.0.1:{bridge.server_port}"
+        worker.start()
+        try:
+            client=self.client()
+            self.assertEqual(self.request(client,"/api/health"),(200,{"status":"ok"}))
+            self.assertEqual(self.request(client,"/api/records")[0],401)
+            with patch.object(server,"ATTEMPTS",{}):
+                self.assertEqual(self.request(client,"/api/register","POST",{"email":"wsgi@example.test","password":"wsgi-password-fixture"})[0],200)
+            self.assertEqual(self.request(client,"/api/session")[1]["user"],"wsgi@example.test")
+            sample={"version":1,"profile":{"name":"","college":"Example College","system":"UC","university":"UCLA","major":"","units":60,"targetGpa":3},"courses":[],"assignments":[],"requirements":[]}
+            self.assertEqual(self.request(client,"/api/records","PUT",{"revision":0,"data":sample}),(200,{"revision":1}))
+            self.assertEqual(self.request(client,"/api/records")[1]["data"],sample)
+            self.assertEqual(self.request(self.client(),"/api/records")[0],401)
+        finally:
+            server.ORIGIN=origin
+            bridge.shutdown()
+            worker.join()
+            bridge.server_close()
+
     def test_rate_limit_bounds_repeated_actions(self):
         key=("test","synthetic")
         self.assertTrue(all(server.allow_attempt(key) for _ in range(server.ATTEMPT_LIMIT)))

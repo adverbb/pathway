@@ -60,3 +60,26 @@ Pathway supports Google login and email-code recovery on the same-origin account
 Google sign-in uses the provider's authorization flow with PKCE and a short-lived HttpOnly verifier cookie. Pathway verifies the returned session with the provider, maps the provider's issuer and stable subject to its own user ID and issues a first-party session for the existing per-account planner API. Provider access and refresh tokens are not persisted. Email recovery only resumes existing managed Pathway accounts. New accounts start with Google. Pilot password accounts may export and import explicitly; Pathway does not merge records by matching emails. Deleting a managed planner account removes Pathway's data and sessions. Provider identity removal and institutional retention policies require the approved production operating procedure.
 
 [Google sign-in configuration](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) · [Email OTP](https://supabase.com/docs/reference/javascript/auth-signinwithotp) · [Redirect allowlist](https://supabase.com/docs/guides/auth/redirect-urls)
+
+## Free hosted pilot on PythonAnywhere
+
+PythonAnywhere's free web app can use the same Pathway API through the repository's WSGI entry point. The free app has one worker and expires after a month unless renewed, so plan for a managed host before relying on it for real student records. Its outbound allowlist includes the Supabase project domain. [Free account limits](https://help.pythonanywhere.com/pages/FreeAccountsFeatures) · [Outbound allowlist](https://www.pythonanywhere.com/whitelist/)
+
+1. Clone the repository into your PythonAnywhere home directory. Create a web app with **Manual configuration** and Python 3.11 or newer.
+2. Use the account-enabled HTTPS hostname as PATHWAY_ORIGIN. In the site's private WSGI configuration, add the checkout to sys.path and set PATHWAY_DB to a path outside the repository, such as a private account data directory. Set PATHWAY_AUTH_URL and PATHWAY_AUTH_KEY for the approved Supabase project before importing the application:
+
+       import os
+       import sys
+       from pathlib import Path
+
+       home = Path.home()
+       sys.path.insert(0, str(home / "pathway"))
+       os.environ["PATHWAY_ORIGIN"] = "https://YOURNAME.pythonanywhere.com"
+       os.environ["PATHWAY_DB"] = str(home / "pathway-data" / "pathway.sqlite3")
+       os.environ["PATHWAY_AUTH_URL"] = "https://YOUR_PROJECT.supabase.co"
+       os.environ["PATHWAY_AUTH_KEY"] = "sb_publishable_REPLACE_ME"
+
+       from wsgi import application
+
+3. Enable HTTPS redirection with the host and avoid broad static mappings that could expose configuration or a database. Reload, check /api/health, and follow the managed-account staging tests above. Test that the same account record is accessible after a web-app reload and from a separate browser profile. Confirm host retention and access-log policies before using real student records. [Manual web app configuration](https://help.pythonanywhere.com/pages/WebAppBasics/) · [Private environment settings](https://help.pythonanywhere.com/pages/EnvironmentVariables)
+4. After testing, link to the account-enabled planner from the existing public landing page. The Google callback and per-device session cookies belong to the account host. Browser-local records on the current static site can be explicitly moved with Pathway's backup export and import.
