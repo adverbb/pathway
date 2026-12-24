@@ -26,6 +26,51 @@ function applyPlan(){if(result?.status!=="feasible")return;const replace=$("#rep
 function simulatorPage(){const courses=state.courses.filter(c=>["In progress","Planned","Completed"].includes(c.status));return header("Academic planning","Explore different grades","Compare hypothetical grades without changing academic history.")+'<form id="simulation-form" class="card"><h2>Grade scenario</h2>'+(courses.length?selectField("Course","course",courses.map(c=>[c.id,c.code+" · "+c.title]),scenario?.course||courses[0].id)+selectField("Hypothetical grade","grade",gradesList.filter(Boolean),scenario?.grade||"A")+field("Scenario name (optional)","name",scenario?.name||"")+'<button class="primary">Compare grades</button>':'<p>Add a course first.</p>')+'</form>'+(scenario?renderSimulation(scenario):"")+'<section class="card intelligence-card"><h2>Saved scenarios</h2>'+((state.scenarios||[]).map(s=>'<div class="item"><strong>'+esc(s.name||s.grade+" scenario")+'</strong>'+action("Compare","load",'data-scenario="'+esc(s.id)+'"',"small")+action("Delete","delete",'data-scenario="'+esc(s.id)+'"',"small")+'</div>').join("")||'<p class="footnote">No saved scenarios.</p>')+'</section>'}
 function renderSimulation(s){const c=state.courses.find(c=>c.id===s.course);if(!c)return '<p>Course unavailable.</p>';const changed=state.courses.map(c=>c.id===s.course?{...c,status:s.grade==="W"?"Withdrawn":"Completed",grade:s.grade,earnedUnits:undefined}:c);const values=[["Cumulative GPA",PathwayAcademic.gpa(state.courses),PathwayAcademic.gpa(changed)],...["UC","CSU"].map(sys=>[sys+" confirmed transferable GPA",I.transferSummary(state.courses,sys).gpa,I.transferSummary(changed,sys).gpa])];return '<section class="card intelligence-card"><h2>'+esc(c.code)+' · hypothetical '+esc(s.grade)+'</h2><div class="tablewrap"><table><thead><tr><th>Metric</th><th>Current</th><th>Scenario</th><th>Change</th></tr></thead><tbody>'+values.map(([label,before,after])=>'<tr><td>'+label+'</td><td>'+gfmt(before)+'</td><td>'+gfmt(after)+'</td><td class="'+(before!==null&&after!==null?after>before?"improved":after<before?"declined":"":"")+'">'+(before===null||after===null?"—":(after-before>=0?"+":"")+(after-before).toFixed(2))+'</td></tr>').join("")+'</tbody></table></div><p class="footnote">This is a hypothetical calculation. Your course record is unchanged.</p>'+action("Save scenario","save-scenario")+'</section>'}
 
+function bulkReviewControls(){
+  const values=(label,field,options)=>'<label class="field"><span>'+label+'</span><select data-review-field="'+field+'" aria-label="'+label+'"><option value="">Change…</option>'+options.map(([value,text])=>'<option value="'+esc(value)+'">'+esc(text)+'</option>').join("")+'</select></label>';
+  return '<section class="transcript-bulk" aria-label="Bulk edit transcript courses"><div class="sectionhead"><h3>Bulk edit courses</h3><span id="review-selection-count" class="badge" role="status"></span></div><label class="check"><input type="checkbox" id="review-select-all" checked> Include all courses</label><div class="bulk-actions"><button type="button" class="primary bulk-combined" data-review-field="completedUc" data-review-value="yes">Completed + UC transferable</button><button type="button" class="secondary" data-review-field="status" data-review-value="Completed">Mark completed</button><button type="button" class="secondary" data-review-field="uc" data-review-value="yes">UC transferable</button><button type="button" class="secondary" data-review-field="csu" data-review-value="yes">CSU transferable</button></div><details class="bulk-more"><summary>More bulk edits</summary><div class="grid2">'+values("Course status","status",["Completed","In progress","Planned","Withdrawn"].map(x=>[x,x]))+values("UC transferability","uc",[["yes","Yes"],["no","No"],["unknown","Unverified"]])+values("CSU transferability","csu",[["yes","Yes"],["no","No"],["unknown","Unverified"]])+values("Final grade","grade",gradesList.filter(x=>x&&x!=="W").map(x=>[x,x]))+'</div><label class="field"><span>Term for included courses</span><input id="review-bulk-term" type="text" placeholder="Fall 2026" maxlength="40"></label><button type="button" class="small" data-review-field="term" data-review-value="">Apply term</button></details><div class="bulk-feedback"><p class="footnote" id="review-bulk-feedback" role="status">Changes apply to included courses. Verify transferability and fill missing final grades before importing.</p><button type="button" id="review-undo" class="small" hidden>Undo bulk edit</button></div></section>';
+}
+function bindBulkReview(form){
+  const includes=Array.from(form.querySelectorAll('input[name^="include-"]'));
+  const selectAll=form.querySelector("#review-select-all"),count=form.querySelector("#review-selection-count"),feedback=form.querySelector("#review-bulk-feedback"),undoButton=form.querySelector("#review-undo");
+  let lastEdit=[];
+  function updateCount(){
+    const included=includes.filter(input=>input.checked).length;
+    count.textContent=included+" of "+includes.length+" included";
+    selectAll.checked=included===includes.length;
+    selectAll.indeterminate=included>0&&included<includes.length;
+    for(const control of form.querySelectorAll("[data-review-field]"))control.disabled=included===0;
+  }
+  function apply(field,value){
+    if(!String(value).trim()){feedback.textContent="Enter a term before applying it.";return}
+    const changes=[];let affected=0,missing=0;
+    for(const checkbox of includes.filter(input=>input.checked)){
+      const suffix=checkbox.name.slice("include".length),read=name=>form.elements.namedItem(name+suffix);
+      const row={status:read("status").value,grade:read("grade").value,earned:read("earned").value};
+      const patch=PathwayTranscript.bulkPatch(row,field,value);
+      let changed=false;
+      for(const [name,next] of Object.entries(patch)){
+        const control=read(name);
+        if(control.value===next)continue;
+        changes.push({control,before:control.value,after:next});control.value=next;changed=true;
+      }
+      if(changed)affected++;
+      if(read("status").value==="Completed"&&!read("grade").value)missing++;
+    }
+    if(changes.length){lastEdit=changes;undoButton.hidden=false}
+    feedback.textContent=affected+" course"+(affected===1?"":"s")+" updated."+(missing?" "+missing+" completed course"+(missing===1?" needs":"s need")+" a final grade.":"");
+    if(["uc","csu","completedUc"].includes(field))feedback.textContent+=" Confirm classifications using official transfer information.";
+  }
+  selectAll.addEventListener("change",()=>{for(const checkbox of includes)checkbox.checked=selectAll.checked;updateCount()});
+  for(const checkbox of includes)checkbox.addEventListener("change",updateCount);
+  for(const button of form.querySelectorAll("button[data-review-field]"))button.addEventListener("click",()=>apply(button.dataset.reviewField,button.dataset.reviewField==="term"?form.querySelector("#review-bulk-term").value:button.dataset.reviewValue));
+  for(const select of form.querySelectorAll("select[data-review-field]"))select.addEventListener("change",()=>{apply(select.dataset.reviewField,select.value);select.value=""});
+  undoButton.addEventListener("click",()=>{
+    for(const change of lastEdit)if(change.control.value===change.after)change.control.value=change.before;
+    lastEdit=[];undoButton.hidden=true;feedback.textContent="Last bulk edit undone.";
+  });
+  updateCount();
+}
 function reviewDialog(parsed){
  review=parsed;const d=$("#dialog");
  const rows=parsed.rows.map((c,i)=>{
@@ -38,8 +83,8 @@ function reviewDialog(parsed){
    checkbox("excludeGpa"+suffix,"Exclude from GPA only if transcript confirms",false)+checkbox("excludeCredit"+suffix,"Exclude duplicate or disallowed credit",false)+
    (c.review?.length?'<p class="message">'+esc(c.review.join(" · "))+'</p>':"")+'</fieldset>';
  }).join("");
- d.innerHTML='<h2>Review transcript courses</h2><p class="footnote">Verify every course. Transferability and grade exclusions are not inferred.</p><form id="transcript-review-form">'+field("Institution","institution",parsed.institution||state.profile.college||"")+parsed.warnings.map(w=>'<p class="footnote">'+esc(w)+'</p>').join("")+'<div id="transcript-rows">'+rows+'</div><p id="transcript-review-error" class="message" role="alert"></p><div class="row"><button class="primary">Import reviewed courses</button>'+action("Cancel","cancel-transcript")+'</div></form>';
- d.showModal();bindAcademicFields(d);
+ d.innerHTML='<h2>Review transcript courses</h2><p class="footnote">Verify every course. Transferability and grade exclusions are not inferred.</p><form id="transcript-review-form">'+field("Institution","institution",parsed.institution||state.profile.college||"")+parsed.warnings.map(w=>'<p class="footnote">'+esc(w)+'</p>').join("") +bulkReviewControls()+'<div id="transcript-rows">'+rows+'</div><p id="transcript-review-error" class="message" role="alert"></p><div class="row"><button class="primary">Import reviewed courses</button>'+action("Cancel","cancel-transcript")+'</div></form>';
+ d.showModal();bindAcademicFields(d);bindBulkReview(d.querySelector("#transcript-review-form"));
 }
 function saveTranscript(form){
  const data=new FormData(form),institution=String(data.get("institution")||"").trim(),fresh=[],seen=new Set(state.courses.map(c=>I.code(c.code)+"|"+c.term.toLowerCase()));let duplicates=0;

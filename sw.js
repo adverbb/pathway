@@ -1,6 +1,6 @@
 /* The cache contains only the public application shell, never API responses or student data. */
-const CACHE="pathway-shell-v7";
-const SHELL=["index.html","app.html","demo.html","privacy.html","planner-base.css?v=4","styles.css?v=8","planner.js?v=4","search.js?v=8","academic.js?v=8","account.js?v=4","formats.js","assist.js","catalog-data.js","academic-directory.js","reference-data.js","intelligence.js","transcript.js?v=8","intelligence-ui.js?v=8","pwa.js","manifest.webmanifest","favicon.svg","icons/icon-192.png","icons/icon-512.png","docs/dashboard.png"];
+const CACHE="pathway-shell-v8";
+const SHELL=["index.html","app.html","demo.html","privacy.html","planner-base.css?v=4","styles.css?v=9","planner.js?v=4","search.js?v=8","academic.js?v=8","account.js?v=4","formats.js","assist.js","catalog-data.js","academic-directory.js","reference-data.js","intelligence.js","transcript.js?v=9","intelligence-ui.js?v=9","pwa.js","manifest.webmanifest","favicon.svg","icons/icon-192.png","icons/icon-512.png","docs/dashboard.png"];
 const scope=new URL(self.registration.scope);
 const shellURL=file=>new URL(file,scope).href;
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL.map(shellURL)))));

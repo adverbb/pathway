@@ -109,5 +109,17 @@
       parsed.warnings.push(...warnings);return parsed;
     }finally{if(worker)await worker.terminate();await task.destroy()}
   }
-  root.PathwayTranscript={parseTranscript,textLines,extractPdf};
+  function bulkPatch(row,field,value){
+    if(field==="completedUc")return {...bulkPatch(row,"status","Completed"),uc:"yes"};
+    if(field==="status"){
+      if(value==="Completed")return {status:value,...(row.grade==="W"?{grade:"",earned:""}:{})};
+      if(value==="Withdrawn")return {status:value,grade:"W",earned:"0"};
+      if(["In progress","Planned"].includes(value))return {status:value,grade:"",earned:""};
+    }
+    if(["uc","csu"].includes(field)&&["yes","no","unknown"].includes(value))return {[field]:value};
+    if(field==="grade"&&value&&GRADES.has(value)&&!["W","EW","MW","I","IP","IN PROGRESS","CR","NC","FW"].includes(value))return {status:"Completed",grade:value,...(row.grade!==value?{earned:""}:{})};
+    if(field==="term"&&String(value).trim())return {term:String(value).trim()};
+    return {};
+  }
+  root.PathwayTranscript={parseTranscript,textLines,extractPdf,bulkPatch};
 })(globalThis);

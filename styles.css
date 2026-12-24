@@ -22,3 +22,11 @@ html[data-theme=dark] .app .ring small{color:#c0d0c3}html[data-theme=dark] .app 
 .autocomplete-field:focus-within{z-index:45}
 .form-details:has(.autocomplete-field:focus-within){position:relative;z-index:46}
 @media(max-width:650px){.academic-autocomplete{max-height:min(242px,37vh)}.academic-autocomplete .suggestion{min-height:48px}}
+.transcript-bulk{border:1px solid var(--line);background:var(--card,#fff);border-radius:10px;padding:14px;margin:14px 0 18px}
+.transcript-bulk h3{margin:0;font-size:16px}.transcript-bulk .sectionhead{margin-bottom:8px}
+.bulk-actions{display:flex;gap:7px;flex-wrap:wrap;margin:9px 0}.bulk-actions button{flex:1 1 auto;white-space:normal;min-height:40px;padding:8px 10px;font-size:13px}
+.bulk-more{margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}.bulk-more summary{cursor:pointer;font-size:13px;font-weight:650}.bulk-more .grid2{margin-top:10px}
+.bulk-feedback{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.bulk-feedback p{flex:1;margin:9px 0 0;min-width:150px}.bulk-feedback button{margin-top:8px}.transcript-bulk button:disabled,.transcript-bulk select:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:550px){.transcript-bulk{padding:11px}.bulk-actions button{flex-basis:100%}.bulk-feedback p{min-width:0}}
+
+.bulk-actions .bulk-combined{flex-basis:100%}

@@ -25,7 +25,7 @@ The screenshots below show the actual application using fictional UCLA transfer-
 - **Courses.** Current, upcoming, completed and withdrawn courses by semester, subject icons, grade checkmarks, notes, bookmarks, professor and department fields.
 - **Grading.** Points-based grades, weighted assignment categories, extra credit, ungraded work, configurable GPA forecast and required remaining scores.
 - **Transfer planning.** UC/CSU transfer classifications, target university comparison, catalog-year and GE pathway selections, requirement verification, sources and deadlines.
-- **Transcript review.** Locally extract course rows from text-based and scanned PDFs, correct fields, review repeat flags and confirm UC/CSU transfer classifications before import.
+- **Transcript review.** Locally extract course rows from text-based and scanned PDFs, correct fields, bulk-update included course statuses, transfer flags, terms and grades, and undo the last bulk change before import.
 - **University exploration.** Official UC and CSU baseline references, source-linked campus-major pathway import, requirement-by-requirement evaluation, TAG and ADT resource links.
 - **Course optimizer.** Search shared course alternatives across multiple reviewed pathways, enforce prerequisites, unit limits, term availability, deadlines and locked courses.
 - **What-if grades.** Compare and save hypothetical GPA scenarios without editing academic history.
