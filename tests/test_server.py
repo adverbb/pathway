@@ -1,9 +1,13 @@
 import importlib.util, json, tempfile, threading, unittest, urllib.request, urllib.error, http.cookiejar, sqlite3, subprocess, sys
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 from contextlib import closing
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 spec=importlib.util.spec_from_file_location("pathway_server",Path(__file__).parents[1]/"server.py")
 server=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
+from managed_auth import NoRedirect
 class Accounts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -85,6 +89,74 @@ class Accounts(unittest.TestCase):
             self.assertEqual(self.request(self.client(),"/private@example.test?hidden=example")[0],404)
         self.assertIn("route=static-or-unknown",logged.output[0])
         self.assertNotIn("example",logged.output[0])
+
+    def test_google_and_recovery_resume_the_same_private_record(self):
+        identity=("12345678-1234-1234-1234-123456789012","managed@example.test")
+        class Provider:
+            base="https://provider.example.test/auth/v1"
+            requested=[]
+            verifier=None
+            def google_url(self,callback,verifier):
+                assert callback.endswith("/api/auth/callback")
+                self.verifier=verifier
+                return self.base+"/authorize"
+            def finish_google(self,code,verifier):
+                if code!="demo-code" or verifier!=self.verifier:raise server.AuthError(400)
+                self.verifier=None
+                return identity
+            def start_recovery(self,email):
+                self.requested.append(email)
+            def finish_recovery(self,email,code):
+                if email!=identity[1] or code!="123456":raise server.AuthError(400)
+                return identity
+        provider=Provider()
+        legacy=self.client()
+        self.assertEqual(self.request(legacy,"/api/register","POST",{"email":identity[1],"password":"legacy-password-fixture"})[0],200)
+        with patch.object(server,"MANAGED_AUTH",provider), patch.object(server,"ATTEMPTS",{}):
+            a=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),NoRedirect())
+            b=self.client()
+            self.assertEqual(self.request(b,"/api/register","POST",{"email":"new@example.test","password":"unused-password-fixture"})[0],403)
+            self.assertTrue(self.request(a,"/api/session")[1]["google"])
+            def callback(client):
+                try:
+                    client.open(self.origin+"/api/auth/callback?code=demo-code",timeout=5)
+                except urllib.error.HTTPError as error:
+                    with error:
+                        self.assertEqual(error.code,303)
+                        return error.headers["Location"]
+                self.fail("Expected same-origin redirect")
+            no_cookie=urllib.request.build_opener(NoRedirect())
+            self.assertEqual(callback(no_cookie),"/app.html?account=auth-error")
+            self.assertEqual(self.request(a,"/api/auth/google","POST",{},origin="https://unrelated.example.test")[0],403)
+            self.assertEqual(self.request(a,"/api/auth/google","POST",{})[0],200)
+            self.assertEqual(callback(a),"/app.html?account=connected")
+            self.assertTrue(self.request(a,"/api/session")[1]["managed"])
+            records={"version":1,"profile":{"name":"","college":"Sample","system":"UC","university":"UCLA","major":"","units":60,"targetGpa":3},"courses":[],"assignments":[],"requirements":[]}
+            self.assertEqual(self.request(a,"/api/records","PUT",{"revision":0,"data":records})[0],200)
+            self.assertIsNone(self.request(legacy,"/api/records")[1]["data"])
+            self.assertEqual(self.request(b,"/api/records")[0],401)
+            self.assertEqual(self.request(b,"/api/auth/recovery","POST",{"email":identity[1]}),(200,{"ok":True}))
+            self.assertEqual(provider.requested,[identity[1]])
+            self.assertEqual(self.request(b,"/api/auth/recovery/verify","POST",{"email":identity[1],"code":"000000"})[0],400)
+            self.assertEqual(self.request(b,"/api/auth/recovery/verify","POST",{"email":identity[1],"code":"123456"})[0],200)
+            self.assertEqual(self.request(b,"/api/records")[1],{"revision":1,"data":records})
+            self.assertEqual(self.request(b,"/api/delete-account","POST",{"confirm":"DELETE"})[0],200)
+            self.assertEqual(self.request(a,"/api/records")[0],401)
+            self.assertEqual(self.request(legacy,"/api/records")[0],200)
+
+    def test_managed_provider_uses_pkce_and_verifies_tokens_at_the_identity_source(self):
+        provider=server.ManagedAuth("https://project.example.test","sb_publishable_fixture")
+        url=provider.google_url("https://pathway.example.test/api/auth/callback","verifier")
+        query=parse_qs(urlsplit(url).query)
+        self.assertEqual(query["provider"],["google"])
+        self.assertEqual(query["code_challenge_method"],["s256"])
+        self.assertNotIn("verifier",url)
+        with patch.object(provider,"request",side_effect=[{"access_token":"stub"},{"id":"12345678-1234-1234-1234-123456789012","email":"student@example.test","email_confirmed_at":"2026-12-24T00:00:00Z"}]) as request:
+            self.assertEqual(provider.finish_google("fixture-code","verifier")[1],"student@example.test")
+            request.assert_any_call("/token?grant_type=pkce",{"auth_code":"fixture-code","code_verifier":"verifier"})
+            request.assert_called_with("/user",token="stub")
+        with patch.object(provider,"request",return_value={"id":"12345678-1234-1234-1234-123456789012","email":"student@example.test"}):
+            with self.assertRaises(server.AuthError):provider.verified_identity({"access_token":"stub"})
 
     def test_rate_limit_bounds_repeated_actions(self):
         key=("test","synthetic")

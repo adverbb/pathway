@@ -29,7 +29,7 @@ if (publicSite) {
     .replaceAll('href="app.html"', 'href="planner.html"');
   write("index.html", landing);
   const app = read("app.html").replace('<html lang="en">', '<html lang="en" data-local-only="true">')
-    .replace('<script src="account.js?v=4"></script>', "")
+    .replace('<script src="account.js?v=5"></script>', "")
     .replace('<button class="secondary" id="account-button">Sign in</button>', '<button class="secondary" id="account-button" hidden>Sign in</button>')
     .replace("Local or account storage.", "Your records stay on this device.");
   write("app.html", app.replace('<script src="planner.js?v=10"></script>','<script src="planner-public-v5.js"></script>'));

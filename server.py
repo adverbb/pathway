@@ -3,17 +3,26 @@ import hashlib, hmac, json, os, secrets, sqlite3, time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from xml.sax.saxutils import escape
 from threading import Lock
 import logging, re
 from contextlib import contextmanager
+from managed_auth import AuthError, ManagedAuth, valid_email
 
 ROOT = Path(__file__).resolve().parent
 DB = Path(os.environ.get("PATHWAY_DB", ROOT / "data" / "pathway.sqlite3"))
 ORIGIN = os.environ.get("PATHWAY_ORIGIN", "http://127.0.0.1:8025").rstrip("/")
 SECURE = ORIGIN.startswith("https://")
 COOKIE = "__Host-pathway" if SECURE else "pathway_session"
+FLOW_COOKIE = "__Host-pathway-oauth" if SECURE else "pathway_oauth"
+AUTH_URL = os.environ.get("PATHWAY_AUTH_URL","")
+AUTH_KEY = os.environ.get("PATHWAY_AUTH_KEY","")
+if bool(AUTH_URL)!=bool(AUTH_KEY):
+    raise ValueError("Set both PATHWAY_AUTH_URL and PATHWAY_AUTH_KEY to enable managed accounts.")
+if AUTH_URL and not SECURE and urlsplit(ORIGIN).hostname not in ("localhost","127.0.0.1","::1"):
+    raise ValueError("Managed accounts require HTTPS outside local development.")
+MANAGED_AUTH = ManagedAuth(AUTH_URL,AUTH_KEY) if AUTH_URL else None
 MAX_BODY = 2 * 1024 * 1024
 DAYS = 7 * 24 * 3600
 ATTEMPTS = {}
@@ -22,7 +31,7 @@ ATTEMPT_LIMIT = 10
 ATTEMPT_WINDOW = 300
 MAX_ATTEMPT_KEYS = 4096
 REQUEST_TIMEOUT = 10
-API_ROUTES = frozenset(('/api/health', '/api/session', '/api/records', '/api/register', '/api/login', '/api/logout', '/api/delete-account'))
+API_ROUTES = frozenset(('/api/health', '/api/session', '/api/records', '/api/register', '/api/login', '/api/logout', '/api/delete-account', '/api/auth/google', '/api/auth/callback', '/api/auth/recovery', '/api/auth/recovery/verify'))
 LOG = logging.getLogger('pathway.request')
 FILES = {"": "index.html", "index.html": "index.html", "app.html": "app.html", "demo.html": "app.html",
          "account.js": "account.js", "formats.js":"formats.js", "planner.js":"planner.js", "planner-base.css":"planner-base.css", "assist.js":"assist.js", "catalog-data.js":"catalog-data.js", "academic-directory.js":"academic-directory.js", "reference-data.js":"reference-data.js", "intelligence.js":"intelligence.js", "transcript.js":"transcript.js", "intelligence-ui.js":"intelligence-ui.js", "vendor/pdfjs/pdf.min.mjs":"vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs":"vendor/pdfjs/pdf.worker.min.mjs", "vendor/pdfjs/LICENSE":"vendor/pdfjs/LICENSE",
@@ -52,6 +61,13 @@ def initialize():
         CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS records (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, revision INTEGER NOT NULL, payload TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS sessions_user_expiry ON sessions(user_id,expires);
+        CREATE TABLE IF NOT EXISTS managed_identities (
+            issuer TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            user_id INTEGER UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            email TEXT NOT NULL,
+            PRIMARY KEY (issuer,subject)
+        );
         PRAGMA user_version = 1;
         """)
 
@@ -132,7 +148,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'")
         if SECURE: self.send_header("Strict-Transport-Security","max-age=31536000")
         self.send_header("Cache-Control","public, max-age=300" if mime.startswith(("text/css","text/javascript","image/svg+xml","image/png")) else "no-store")
-        if cookie: self.send_header("Set-Cookie",cookie)
+        if cookie:
+            for value in (cookie if isinstance(cookie,tuple) else (cookie,)):
+                self.send_header("Set-Cookie",value)
         self.end_headers()
     def reply(self,status,data,cookie=None):
         raw=json.dumps(data,allow_nan=False).encode()
@@ -154,17 +172,105 @@ class Handler(BaseHTTPRequestHandler):
         if len(raw)!=length:
             raise ValueError("Incomplete request body")
         return json.loads(raw,parse_constant=reject_constant)
-    def user(self,db):
+    def read_cookie(self,name):
         cookie=SimpleCookie()
-        try: cookie.load(self.headers.get("Cookie",""))
-        except Exception: return None
-        if COOKIE not in cookie: return None
-        row=db.execute("SELECT users.id, users.email FROM sessions JOIN users ON users.id=sessions.user_id WHERE token=? AND expires>?",(token_hash(cookie[COOKIE].value),int(time.time()))).fetchone()
-        return row
-    def session_cookie(self,token,maxage=DAYS):
-        return f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={maxage}"+("; Secure" if SECURE else "")
+        try:
+            cookie.load(self.headers.get("Cookie",""))
+        except (ValueError,TypeError):
+            return None
+        return cookie[name].value if name in cookie else None
+
+    def user(self,db):
+        token=self.read_cookie(COOKIE)
+        if not token:return None
+        return db.execute(
+            "SELECT users.id, COALESCE(managed_identities.email, users.email), managed_identities.user_id IS NOT NULL, sessions.expires "
+            "FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN managed_identities ON users.id=managed_identities.user_id "
+            "WHERE token=? AND expires>?",(token_hash(token),int(time.time()))
+        ).fetchone()
+
+    def session_cookie(self,token,maxage=DAYS,name=COOKIE):
+        return f"{name}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={maxage}"+("; Secure" if SECURE else "")
+
+    def issue_session(self,db,user_id):
+        token=secrets.token_urlsafe(32)
+        now=int(time.time())
+        old=self.read_cookie(COOKIE)
+        if old:db.execute("DELETE FROM sessions WHERE token=?",(token_hash(old),))
+        db.execute("DELETE FROM sessions WHERE expires<=?",(now,))
+        db.execute("INSERT INTO sessions VALUES(?,?,?)",(token_hash(token),user_id,now+DAYS))
+        db.commit()
+        return self.session_cookie(token)
+
+    def managed_session(self,identity,create):
+        subject,email=identity
+        issuer=MANAGED_AUTH.base
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("SELECT user_id FROM managed_identities WHERE issuer=? AND subject=?",(issuer,subject)).fetchone()
+            if row:
+                user_id=row[0]
+                db.execute("UPDATE managed_identities SET email=? WHERE user_id=?",(email,user_id))
+            elif create:
+                # Preserve the pilot schema. Provider identity never links by email.
+                placeholder=secrets.token_hex(24)+"@identity.invalid"
+                user_id=db.execute("INSERT INTO users(email,salt,password) VALUES(?,?,?)",(placeholder,"","")).lastrowid
+                db.execute("INSERT INTO managed_identities VALUES(?,?,?,?)",(issuer,subject,user_id,email))
+            else:
+                raise AuthError(403)
+            return self.issue_session(db,user_id)
+
+    def auth_callback(self):
+        flow=self.read_cookie(FLOW_COOKIE)
+        clear=self.session_cookie("",0,FLOW_COOKIE)
+        destination="/app.html?account=auth-error"
+        cookies=(clear,)
+        try:
+            params=parse_qs(urlsplit(self.path).query,max_num_fields=20)
+            code=params.get("code",[""])[0]
+            if MANAGED_AUTH and flow and re.fullmatch(r"[A-Za-z0-9_-]{43}",flow) and re.fullmatch(r"[A-Za-z0-9_-]{1,512}",code):
+                identity=MANAGED_AUTH.finish_google(code,flow)
+                cookies=(clear,self.managed_session(identity,create=True))
+                destination="/app.html?account=connected"
+        except (AuthError,ValueError,sqlite3.Error):
+            pass
+        self.send_response(303)
+        self.send_header("Location",destination)
+        self.send_header("Referrer-Policy","no-referrer")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Length","0")
+        for cookie in cookies:self.send_header("Set-Cookie",cookie)
+        self.end_headers()
+
+    def managed_action(self,route,payload):
+        if MANAGED_AUTH is None:return self.reply(404,{"error":"Managed sign-in is unavailable on this host."})
+        if not allow_attempt(("managed",self.client_address[0])):
+            return self.reply(429,{"error":"Too many attempts. Try again in five minutes."})
+        if route=="/api/auth/google":
+            verifier=secrets.token_urlsafe(32)
+            return self.reply(200,{"url":MANAGED_AUTH.google_url(ORIGIN+"/api/auth/callback",verifier)},self.session_cookie(verifier,600,FLOW_COOKIE))
+        email=payload.get("email","")
+        if not valid_email(email):return self.reply(400,{"error":"Enter a valid email address."})
+        email=email.strip().lower()
+        if route=="/api/auth/recovery":
+            if not allow_attempt(("email",token_hash(email))):
+                return self.reply(200,{"ok":True})
+            MANAGED_AUTH.start_recovery(email)
+            return self.reply(200,{"ok":True})
+        code=payload.get("code","")
+        if not isinstance(code,str) or not re.fullmatch(r"[0-9]{6,10}",code):
+            return self.reply(400,{"error":"Enter the code from your recovery email."})
+        try:
+            identity=MANAGED_AUTH.finish_recovery(email,code)
+            return self.reply(200,{"user":identity[1],"managed":True},self.managed_session(identity,create=False))
+        except AuthError as error:
+            if error.status<500:return self.reply(400,{"error":"This code is invalid or expired. Request a new code and try again."})
+            raise
+
     def do_GET(self):
         route=urlsplit(self.path).path
+        if route=="/api/auth/callback":
+            return self.auth_callback()
         if route=="/api/health":
             try:
                 with connect() as db:
@@ -176,7 +282,7 @@ class Handler(BaseHTTPRequestHandler):
         if route in ("/api/session","/api/records"):
             with connect() as db:
                 user=self.user(db)
-                if route=="/api/session": return self.reply(200,{"user":user[1] if user else None})
+                if route=="/api/session": return self.reply(200,{"user":user[1] if user else None,"managed":bool(user and user[2]),"google":MANAGED_AUTH is not None})
                 if not user:return self.reply(401,{"error":"Sign in required"})
                 row=db.execute("SELECT revision,payload FROM records WHERE user_id=?",(user[0],)).fetchone()
                 return self.reply(200,{"revision":row[0],"data":json.loads(row[1])} if row else {"revision":0,"data":None})
@@ -201,8 +307,12 @@ class Handler(BaseHTTPRequestHandler):
             payload=self.body()
             if not isinstance(payload,dict):raise ValueError("Object required")
             route=urlsplit(self.path).path
+            if self.command=="POST" and route in ("/api/auth/google","/api/auth/recovery","/api/auth/recovery/verify"):
+                return self.managed_action(route,payload)
             with connect() as db:
                 if route in ("/api/register","/api/login") and self.command=="POST":
+                    if MANAGED_AUTH and route=="/api/register":
+                        return self.reply(403,{"error":"Use Google to create your Pathway account."})
                     if not allow_attempt(("auth",self.client_address[0])):
                         return self.reply(429,{"error":"Too many attempts. Try again in five minutes."})
                     email=payload.get("email","")
@@ -212,7 +322,6 @@ class Handler(BaseHTTPRequestHandler):
                     email=email.strip().lower()
                     if len(email)>254 or not re.fullmatch(r"[^@\s]+@[^@\s]+",email):
                         return self.reply(400,{"error":"Enter a valid email address."})
-                    now=time.time()
                     if route=="/api/register":
                         salt=secrets.token_hex(16)
                         try:
@@ -220,15 +329,11 @@ class Handler(BaseHTTPRequestHandler):
                             user_id=cur.lastrowid
                         except sqlite3.IntegrityError:return self.reply(409,{"error":"Unable to create account. Try signing in."})
                     else:
-                        row=db.execute("SELECT id,salt,password FROM users WHERE email=?",(email,)).fetchone()
+                        row=db.execute("SELECT id,salt,password FROM users WHERE email=? AND NOT EXISTS (SELECT 1 FROM managed_identities WHERE user_id=users.id)",(email,)).fetchone()
                         digest=password_hash(password,row[1] if row else "0"*32)
                         if not row or not hmac.compare_digest(digest,row[2]):return self.reply(401,{"error":"Invalid email or password"})
                         user_id=row[0]
-                    token=secrets.token_urlsafe(32)
-                    db.execute("DELETE FROM sessions WHERE expires<=?",(int(now),))
-                    db.execute("INSERT INTO sessions VALUES(?,?,?)",(token_hash(token),user_id,int(now)+DAYS))
-                    db.commit()
-                    return self.reply(200,{"user":email},self.session_cookie(token))
+                    return self.reply(200,{"user":email},self.issue_session(db,user_id))
                 user=self.user(db)
                 if not user:return self.reply(401,{"error":"Sign in required"})
                 if route=="/api/logout" and self.command=="POST":
@@ -237,12 +342,17 @@ class Handler(BaseHTTPRequestHandler):
                     db.commit()
                     return self.reply(200,{"ok":True},self.session_cookie("",0))
                 if route=="/api/delete-account" and self.command=="POST":
-                    password=payload.get("password","")
-                    if payload.get("confirm")!="DELETE" or not isinstance(password,str) or not 12<=len(password)<=128:return self.reply(400,{"error":"Confirm deletion and enter your password."})
-                    if not allow_attempt(("delete",user[0])):
-                        return self.reply(429,{"error":"Too many attempts. Try again in five minutes."})
-                    row=db.execute("SELECT salt,password FROM users WHERE id=?",(user[0],)).fetchone()
-                    if not row or not hmac.compare_digest(password_hash(password,row[0]),row[1]):return self.reply(401,{"error":"Invalid password"})
+                    if payload.get("confirm")!="DELETE":return self.reply(400,{"error":"Type DELETE to confirm."})
+                    if user[2]:
+                        if user[3]-DAYS<int(time.time())-600:
+                            return self.reply(403,{"error":"Sign out and sign in again before deleting your planner account."})
+                    else:
+                        password=payload.get("password","")
+                        if not isinstance(password,str) or not 12<=len(password)<=128:return self.reply(400,{"error":"Enter your password."})
+                        if not allow_attempt(("delete",user[0])):
+                            return self.reply(429,{"error":"Too many attempts. Try again in five minutes."})
+                        row=db.execute("SELECT salt,password FROM users WHERE id=?",(user[0],)).fetchone()
+                        if not row or not hmac.compare_digest(password_hash(password,row[0]),row[1]):return self.reply(401,{"error":"Invalid password"})
                     db.execute("DELETE FROM users WHERE id=?",(user[0],))
                     db.commit()
                     return self.reply(200,{"ok":True},self.session_cookie("",0))
@@ -258,6 +368,7 @@ class Handler(BaseHTTPRequestHandler):
                     db.commit()
                     return self.reply(200,{"revision":revision+1})
                 return self.reply(404,{"error":"Not found"})
+        except AuthError:return self.reply(503,{"error":"Sign-in service temporarily unavailable. Try again later."})
         except PermissionError as exc:return self.reply(403,{"error":str(exc)})
         except TimeoutError:return self.reply(408,{"error":"Request timed out"})
         except (ValueError,TypeError,OverflowError,RecursionError):return self.reply(400,{"error":"Invalid request"})

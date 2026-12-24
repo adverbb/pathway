@@ -51,7 +51,7 @@ python server.py
 
 Open [http://127.0.0.1:8025](http://127.0.0.1:8025). Choose **Start planning** for local mode or **Create account** to try the optional database service. On Windows, `py server.py` also works. The repository is public and can be cloned or downloaded without signing in.
 
-The server initializes its SQLite schema automatically. The database is created locally at `data/pathway.sqlite3` by default. Neither the database nor exported student backups belong in version control.
+When a Supabase project is configured, the account service supports Google sign-in, one-time email recovery codes and cross-device sync. See the [managed account setup](docs/PRODUCTION.md#managed-account-staging). The server initializes its SQLite schema automatically. The database is created locally at `data/pathway.sqlite3` by default. Neither the database nor exported student backups belong in version control.
 
 ### Static hosting (local-only)
 
